@@ -1,7 +1,13 @@
 'use client'
 
-import { signOut } from '@/src/app/actions/auth'
 import type { User } from '@supabase/supabase-js'
+
+import { AppSidebar } from '@/components/app-sidebar'
+import {
+  SidebarProvider,
+  SidebarTrigger,
+  SidebarInset,
+} from '@/components/ui/sidebar'
 
 export default function AuthenticatedLayoutClient({
   user,
@@ -11,14 +17,15 @@ export default function AuthenticatedLayoutClient({
   children: React.ReactNode
 }) {
   return (
-    <div>
-      <header style={{ display: 'flex', justifyContent: 'space-between', padding: '1rem' }}>
-        <span>{user.email}</span>
-        <form action={signOut}>
-          <button type="submit">Sign Out</button>
-        </form>
-      </header>
-      <main>{children}</main>
-    </div>
+    <SidebarProvider>
+      <AppSidebar user={user} />
+      <SidebarInset>
+        <header className="flex h-16 shrink-0 items-center gap-2 border-b bg-background px-4">
+          <SidebarTrigger className="-ml-1" />
+          {/* Add breadcrumbs or page title here later */}
+        </header>
+        <main className="flex-1 p-4 md:p-6">{children}</main>
+      </SidebarInset>
+    </SidebarProvider>
   )
 }
