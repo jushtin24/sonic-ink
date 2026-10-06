@@ -3,7 +3,7 @@
 import { usePathname } from 'next/navigation'
 import type { User } from '@supabase/supabase-js'
 import Link from 'next/link'
-import { LayoutDashboard, User as UserIcon, LogOut, Settings, User2 } from 'lucide-react'
+import { LayoutDashboard, User as UserIcon, LogOut, Settings, User2, NotebookText, Highlighter } from 'lucide-react'
 import { signOut } from '@/src/app/actions/auth'
 
 import {
@@ -23,7 +23,6 @@ import {
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
@@ -33,6 +32,16 @@ const items = [
     title: 'Dashboard',
     url: '/dashboard',
     icon: LayoutDashboard,
+  },
+  {
+    title: 'Highlight',
+    url: '/highlight',
+    icon: Highlighter,
+  },
+  {
+    title: 'Notes',
+    url: '/notes',
+    icon: NotebookText,
   },
 ]
 

@@ -7,9 +7,9 @@ export default async function DashboardPage() {
   } = await supabase.auth.getUser()
 
   return (
-    <div className="p-6">
+    <div className="p-2">
       <h1 className="text-2xl font-semibold">Dashboard</h1>
-      <p className="text-muted-foreground">Welcome back, {user?.email}</p>
+      <p className="text-muted-foreground">Comming Soon</p>
     </div>
   )
 }
