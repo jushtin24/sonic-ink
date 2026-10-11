@@ -2,12 +2,12 @@
 
 import type { User } from '@supabase/supabase-js'
 
-import { AppSidebar } from '@/components/app-sidebar'
+import { AppSidebar } from '@/src/components/app-sidebar'
 import {
   SidebarProvider,
   SidebarTrigger,
   SidebarInset,
-} from '@/components/ui/sidebar'
+} from '@/src/components/ui/sidebar'
 
 export default function AuthenticatedLayoutClient({
   user,
