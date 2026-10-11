@@ -1,0 +1,33 @@
+import { notFound, redirect } from 'next/navigation'
+import { getHighlightDocumentById } from '@/src/app/actions/highlight'
+import { PdfAnnotator } from '@/src/components/features/highlight/pdf-annotator'
+
+export const dynamic = 'force-dynamic'
+
+export default async function DocumentHighlightPage({
+  params,
+}: {
+  params: Promise<{ fileId: string }>
+}) {
+  const { fileId } = await params
+
+  if (!fileId) {
+    redirect('/highlight')
+  }
+
+  const result = await getHighlightDocumentById(fileId)
+
+  if (!result.success || !result.document || !result.signedUrl) {
+    notFound()
+  }
+
+  return (
+    <div className="mx-auto max-w-7xl">
+      <PdfAnnotator
+        document={result.document}
+        signedUrl={result.signedUrl}
+      />
+    </div>
+  )
+}
+

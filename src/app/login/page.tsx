@@ -1,4 +1,4 @@
-import { LoginPage } from '@/components/features/login/login-page'
+import { LoginPage } from '@/src/components/features/login/login-page'
 
 export default async function Login({
   searchParams,
