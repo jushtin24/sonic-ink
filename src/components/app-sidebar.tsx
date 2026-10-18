@@ -107,11 +107,12 @@ export function AppSidebar({ user }: { user: User }) {
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
-                  className="cursor-pointer text-destructive"
+                  variant="destructive"
+                  className="cursor-pointer text-destructive focus:bg-destructive/10 focus:text-destructive"
                   onClick={() => signOut()}
                 >
-                  <LogOut className="mr-2 size-4" />
-                  <span>Sign Out</span>
+                  <LogOut className="mr-2 size-4 text-destructive" />
+                  <span className="font-medium text-destructive">Sign Out</span>
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>

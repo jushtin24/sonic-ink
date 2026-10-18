@@ -1043,9 +1043,9 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
             size="icon-sm"
             onClick={() => setDeleteConfirmOpen(true)}
             title="Delete PDF"
-            className="text-muted-foreground hover:text-destructive"
+            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
           >
-            <Trash2 className="size-4" />
+            <Trash2 className="size-4 text-destructive" />
           </Button>
         </div>
       </div>
@@ -1204,7 +1204,7 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
                     className="opacity-0 group-hover/item:opacity-100 rounded hover:bg-destructive/10 p-0.5 text-destructive ml-1"
                     title="Delete note"
                   >
-                    ×
+                    <Trash2 className="size-3 text-destructive" />
                   </button>
                 </div>
               ))}
@@ -1230,13 +1230,13 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
               Keep Editing
             </Button>
             <Button
-              variant="secondary"
+              variant="outline"
               onClick={() => {
                 setIsDirty(false)
                 setUnsavedLeaveOpen(false)
                 router.push('/highlight')
               }}
-              className="text-destructive hover:text-destructive"
+              className="text-destructive hover:bg-destructive/10 hover:text-destructive border-destructive/30"
             >
               Leave Without Saving
             </Button>
@@ -1275,6 +1275,7 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
               variant="destructive"
               onClick={handleDelete}
               disabled={isDeleting}
+              className="gap-1.5 hover:bg-red-700 dark:hover:bg-red-600 hover:shadow-md transition-all active:scale-[0.98]"
             >
               {isDeleting ? (
                 <>
@@ -1282,7 +1283,10 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
                   Deleting...
                 </>
               ) : (
-                'Delete Document'
+                <>
+                  <Trash2 className="size-4" />
+                  Delete Document
+                </>
               )}
             </Button>
           </DialogFooter>

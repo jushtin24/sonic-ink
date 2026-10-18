@@ -144,7 +144,7 @@ export function DocumentList({
             #{selectedTag}
             <button
               onClick={() => setSelectedTag('all')}
-              className="rounded-full hover:bg-muted p-0.5"
+              className="rounded-full hover:bg-destructive/10 hover:text-destructive p-0.5 transition-colors"
             >
               <X className="size-3" />
             </button>

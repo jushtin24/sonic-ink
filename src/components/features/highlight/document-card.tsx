@@ -102,21 +102,18 @@ export function DocumentCard({
 
   return (
     <>
-      <Card className="group relative flex flex-col justify-between transition-all hover:shadow-md hover:ring-foreground/20">
+      <Card className="group relative flex flex-col justify-between cursor-pointer transition-all hover:shadow-md hover:ring-foreground/20">
         <CardHeader className="pb-2">
           <div className="flex items-start gap-3">
-            <Link
-              href={`/highlight/${document.id}`}
-              className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary transition-transform group-hover:scale-105"
-            >
+            <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary transition-transform group-hover:scale-105">
               <FileText className="size-5" />
-            </Link>
+            </div>
 
             <div className="min-w-0 flex-1">
               <CardTitle className="truncate text-base font-semibold">
                 <Link
                   href={`/highlight/${document.id}`}
-                  className="hover:underline"
+                  className="after:absolute after:inset-0 after:z-0 hover:underline group-hover:text-primary transition-colors focus:outline-none"
                   title={document.title}
                 >
                   {document.title}
@@ -131,7 +128,7 @@ export function DocumentCard({
             </div>
           </div>
 
-          <CardAction>
+          <CardAction className="relative z-10">
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={
@@ -163,10 +160,10 @@ export function DocumentCard({
                 <DropdownMenuItem
                   variant="destructive"
                   onClick={() => setDeleteConfirmOpen(true)}
-                  className="cursor-pointer"
+                  className="cursor-pointer text-destructive focus:bg-destructive/10 focus:text-destructive"
                 >
-                  <Trash2 className="mr-2 size-4" />
-                  <span>Delete PDF</span>
+                  <Trash2 className="mr-2 size-4 text-destructive" />
+                  <span className="font-medium text-destructive">Delete PDF</span>
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -175,13 +172,16 @@ export function DocumentCard({
 
         <CardContent className="flex-1 py-2">
           {document.tags && document.tags.length > 0 ? (
-            <div className="flex flex-wrap gap-1.5">
+            <div className="relative z-10 flex flex-wrap gap-1.5">
               {document.tags.map((tag) => (
                 <Badge
                   key={tag}
                   variant="secondary"
                   className="cursor-pointer text-[11px] transition-colors hover:bg-muted"
-                  onClick={() => onTagClick?.(tag)}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    onTagClick?.(tag)
+                  }}
                 >
                   #{tag}
                 </Badge>
@@ -192,22 +192,13 @@ export function DocumentCard({
           )}
         </CardContent>
 
-        <CardFooter className="flex items-center justify-between text-xs text-muted-foreground pt-3">
+        <CardFooter className="flex items-center text-xs text-muted-foreground pt-3">
           <div className="flex items-center gap-1 text-[11px]">
             <Highlighter className="size-3.5 text-primary" />
             <span>
               {totalStrokes > 0 ? `${totalStrokes} annotations` : 'No highlights yet'}
             </span>
           </div>
-
-          <Button
-            variant="outline"
-            size="xs"
-            nativeButton={false}
-            render={<Link href={`/highlight/${document.id}`} />}
-          >
-            Open
-          </Button>
         </CardFooter>
       </Card>
 
@@ -241,6 +232,7 @@ export function DocumentCard({
               variant="destructive"
               onClick={handleDelete}
               disabled={isDeleting}
+              className="gap-1.5 hover:bg-red-700 dark:hover:bg-red-600 hover:shadow-md transition-all active:scale-[0.98]"
             >
               {isDeleting ? (
                 <>
@@ -248,7 +240,10 @@ export function DocumentCard({
                   Deleting...
                 </>
               ) : (
-                'Delete Document'
+                <>
+                  <Trash2 className="size-4" />
+                  Delete Document
+                </>
               )}
             </Button>
           </DialogFooter>

@@ -17,7 +17,6 @@ import {
   Redo2,
   ZoomIn,
   ZoomOut,
-  Maximize2,
   Volume2,
   VolumeX,
   ChevronLeft,
@@ -359,14 +358,6 @@ export function AnnotatorToolbar({
           title="Zoom In"
         >
           <ZoomIn className="size-4" />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          onClick={() => onZoomChange(1.0)}
-          title="Reset Zoom (100%)"
-        >
-          <Maximize2 className="size-3.5" />
         </Button>
 
         <Separator orientation="vertical" className="h-4 mx-0.5" />
