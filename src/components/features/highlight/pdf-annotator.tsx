@@ -192,6 +192,9 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
 
     const load = async () => {
       try {
+        if (!pdfjsLib.GlobalWorkerOptions.workerSrc) {
+          pdfjsLib.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs'
+        }
         const loadingTask = pdfjsLib.getDocument({
           url: signedUrl,
           cMapUrl: `https://cdn.jsdelivr.net/npm/pdfjs-dist@${pdfjsLib.version || '6.4.299'}/cmaps/`,
