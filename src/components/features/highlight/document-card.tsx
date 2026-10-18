@@ -37,7 +37,6 @@ import {
   MoreVertical,
   Pencil,
   Trash2,
-  ExternalLink,
   Highlighter,
   Loader2,
   Calendar,
@@ -143,12 +142,6 @@ export function DocumentCard({
                 <span className="sr-only">Actions</span>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-44">
-                <DropdownMenuItem
-                  render={<Link href={`/highlight/${document.id}`} className="cursor-pointer" />}
-                >
-                  <ExternalLink className="mr-2 size-4" />
-                  <span>Open Editor</span>
-                </DropdownMenuItem>
                 <DropdownMenuItem
                   onClick={() => setEditOpen(true)}
                   className="cursor-pointer"

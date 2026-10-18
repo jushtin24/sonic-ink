@@ -3,7 +3,8 @@
 import { usePathname } from 'next/navigation'
 import type { User } from '@supabase/supabase-js'
 import Link from 'next/link'
-import { LayoutDashboard, User as UserIcon, LogOut, Settings, User2, NotebookText, Highlighter } from 'lucide-react'
+import Image from 'next/image'
+import { LayoutDashboard, LogOut, Settings, User2, NotebookText, Highlighter } from 'lucide-react'
 import { signOut } from '@/src/app/actions/auth'
 
 import {
@@ -21,26 +22,26 @@ import {
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/src/components/ui/dropdown-menu'
 
-const items = [
-  {
-    title: 'Dashboard',
-    url: '/dashboard',
-    icon: LayoutDashboard,
-  },
+const mainNavItems = [
   {
     title: 'Highlight',
     url: '/highlight',
     icon: Highlighter,
   },
+]
+
+const comingSoonNavItems = [
+  {
+    title: 'Dashboard',
+    icon: LayoutDashboard,
+  },
   {
     title: 'Notes',
-    url: '/notes',
     icon: NotebookText,
   },
 ]
@@ -51,21 +52,37 @@ export function AppSidebar({ user }: { user: User }) {
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader>
-        <div className="flex h-12 items-center px-4 font-bold text-xl tracking-tight group-data-[collapsible=icon]:hidden">
-          Sonic Ink
-        </div>
+        <Link
+          href="/highlight"
+          className="flex h-12 items-center gap-2.5 px-2 rounded-md transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0"
+        >
+          <div className="flex size-8 shrink-0 items-center justify-center rounded-lg overflow-hidden">
+            <Image
+              src="/sonicInk-logo/icon.png"
+              alt="Sonic Ink Logo"
+              width={32}
+              height={32}
+              className="size-8 object-contain"
+              priority
+            />
+          </div>
+          <span className="font-bold text-xl tracking-tight truncate group-data-[collapsible=icon]:hidden">
+            Sonic Ink
+          </span>
+        </Link>
       </SidebarHeader>
       <SidebarContent>
         <SidebarGroup>
-          <SidebarGroupLabel>Application</SidebarGroupLabel>
+          <SidebarGroupLabel>Main</SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
-              {items.map((item) => {
+              {mainNavItems.map((item) => {
                 const isActive = pathname === item.url || pathname.startsWith(`${item.url}/`)
                 return (
                   <SidebarMenuItem key={item.title}>
                     <SidebarMenuButton
                       isActive={isActive}
+                      tooltip={item.title}
                       className="data-[active=true]:font-bold"
                       asChild
                     >
@@ -77,6 +94,27 @@ export function AppSidebar({ user }: { user: User }) {
                   </SidebarMenuItem>
                 )
               })}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+
+        <SidebarGroup>
+          <SidebarGroupLabel>Coming Soon</SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              {comingSoonNavItems.map((item) => (
+                <SidebarMenuItem key={item.title}>
+                  <SidebarMenuButton
+                    disabled
+                    aria-disabled="true"
+                    tooltip={`${item.title} (Coming Soon)`}
+                    className="cursor-not-allowed opacity-50 text-muted-foreground hover:bg-transparent hover:text-muted-foreground active:bg-transparent disabled:pointer-events-auto aria-disabled:pointer-events-auto"
+                  >
+                    <item.icon />
+                    <span className="truncate">{item.title}</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              ))}
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
@@ -99,9 +137,10 @@ export function AppSidebar({ user }: { user: User }) {
                 align="end"
                 className="w-(--anchor-width) min-w-56 rounded-lg"
               >
-                <DropdownMenuGroup>
-                </DropdownMenuGroup>
-                <DropdownMenuItem render={<Link href="/profile" className="cursor-pointer" />}>
+                <DropdownMenuItem
+                  disabled
+                  className="cursor-not-allowed opacity-50"
+                >
                   <Settings className="mr-2 size-4" />
                   <span>Profile</span>
                 </DropdownMenuItem>

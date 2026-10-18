@@ -22,6 +22,11 @@ const fontMono = Inter({
 export const metadata: Metadata = {
   title: "Sonic Ink",
   description: "Sonic Ink",
+  icons: {
+    icon: "/sonicInk-logo/icon.png",
+    shortcut: "/sonicInk-logo/icon.png",
+    apple: "/sonicInk-logo/icon.png",
+  },
 };
 
 export default function RootLayout({

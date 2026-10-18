@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useTransition } from 'react'
+import Link from 'next/link'
+import Image from 'next/image'
 import { signIn, signUp } from '@/src/app/actions/auth'
 import { Button } from '@/src/components/ui/button'
 import { Input } from '@/src/components/ui/input'
@@ -47,13 +49,24 @@ export function LoginPage({ error, message }: LoginPageProps) {
     }
 
     return (
-        <div className="flex min-h-screen items-center justify-center bg-muted/50 px-4">
-            <Card className="w-full max-w-sm">
-                <CardHeader>
-                    <CardTitle className="text-2xl">Sonic Ink</CardTitle>
-                    <CardDescription>Sign in to your account or create a new one</CardDescription>
-                </CardHeader>
-                <CardContent>
+        <div className="flex min-h-svh flex-col items-center justify-center gap-6 bg-muted/40 p-6 md:p-10">
+            <div className="flex w-full max-w-sm flex-col gap-6">
+                <Link href="/" className="flex items-center justify-center self-center transition-opacity hover:opacity-90">
+                    <Image
+                        src="/sonicInk-logo/main-logo.png"
+                        alt="Sonic Ink"
+                        width={240}
+                        height={96}
+                        className="h-14 w-auto object-contain"
+                        priority
+                    />
+                </Link>
+                <Card className="w-full shadow-sm">
+                    <CardHeader className="text-center">
+                        <CardTitle className="text-xl font-semibold tracking-tight">Welcome</CardTitle>
+                        <CardDescription>Sign in to your account or create a new one</CardDescription>
+                    </CardHeader>
+                    <CardContent>
                     <form action={handleAction(signIn, 'signIn')} className="space-y-4">
                         <div className="space-y-2">
                             <Label htmlFor="email">Email</Label>
@@ -118,6 +131,7 @@ export function LoginPage({ error, message }: LoginPageProps) {
                     </form>
                 </CardContent>
             </Card>
+            </div>
         </div>
     )
 }

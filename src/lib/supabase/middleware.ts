@@ -39,5 +39,12 @@ export async function updateSession(request: NextRequest) {
     return NextResponse.redirect(url)
   }
 
+  // Redirect authenticated users away from auth routes to highlight page
+  if (user && isAuthRoute) {
+    const url = request.nextUrl.clone()
+    url.pathname = '/highlight'
+    return NextResponse.redirect(url)
+  }
+
   return supabaseResponse
 }
