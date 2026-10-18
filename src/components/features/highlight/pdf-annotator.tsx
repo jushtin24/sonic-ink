@@ -1,0 +1,1297 @@
+'use client'
+
+import * as React from 'react'
+import { useState, useEffect, useRef, useCallback, useTransition } from 'react'
+import { useRouter } from 'next/navigation'
+import * as pdfjsLib from 'pdfjs-dist'
+import { PDFDocument } from 'pdf-lib'
+import {
+  HighlightDocument,
+  PageAnnotations,
+  DrawingStroke,
+  TextAnnotation,
+  ToolType,
+  HighlighterColor,
+  HIGHLIGHTER_SOUND_MAP,
+  Point,
+} from '@/src/types/highlight'
+import {
+  saveDocumentAnnotations,
+  updateHighlightDocument,
+  deleteHighlightDocument,
+} from '@/src/app/actions/highlight'
+import { soundManager } from './sound-manager'
+import { AnnotatorToolbar } from './annotator-toolbar'
+import { Button } from '@/src/components/ui/button'
+import { Input } from '@/src/components/ui/input'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/src/components/ui/dialog'
+import {
+  ChevronLeft,
+  Save,
+  Download,
+  Trash2,
+  Check,
+  Loader2,
+  AlertCircle,
+  Pencil,
+} from 'lucide-react'
+
+// Set up local worker
+if (typeof window !== 'undefined') {
+  pdfjsLib.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs'
+}
+
+// Helper to merge adjacent client rects belonging to the same line into single continuous highlights
+function mergeLineRects(rects: Array<{ x: number; y: number; width: number; height: number }>) {
+  if (rects.length <= 1) return rects
+
+  // Sort by top y coordinate, then x coordinate
+  const sorted = [...rects].sort((a, b) => {
+    if (Math.abs(a.y - b.y) > 6) {
+      return a.y - b.y
+    }
+    return a.x - b.x
+  })
+
+  const merged: Array<{ x: number; y: number; width: number; height: number }> = []
+  let current = { ...sorted[0] }
+
+  for (let i = 1; i < sorted.length; i++) {
+    const next = sorted[i]
+    // Check if on same line: top bounds and heights are reasonably close
+    const sameLine =
+      Math.abs(current.y - next.y) < Math.max(6, current.height * 0.4) &&
+      Math.abs(current.height - next.height) < Math.max(6, current.height * 0.4)
+
+    // Check if horizontally touching or overlapping (allow small gap between words)
+    const horizontallyTouching =
+      next.x <= current.x + current.width + 8 &&
+      next.x + next.width >= current.x
+
+    if (sameLine && horizontallyTouching) {
+      const minX = Math.min(current.x, next.x)
+      const maxX = Math.max(current.x + current.width, next.x + next.width)
+      const minY = Math.min(current.y, next.y)
+      const maxY = Math.max(current.y + current.height, next.y + next.height)
+      current = {
+        x: minX,
+        y: minY,
+        width: maxX - minX,
+        height: maxY - minY,
+      }
+    } else {
+      merged.push(current)
+      current = { ...next }
+    }
+  }
+  merged.push(current)
+  return merged
+}
+
+interface PdfAnnotatorProps {
+  document: HighlightDocument
+  signedUrl: string
+}
+
+export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorProps) {
+  const router = useRouter()
+  const [doc, setDoc] = useState<HighlightDocument>(initialDoc)
+  const [title, setTitle] = useState(initialDoc.title)
+  const [isEditingTitle, setIsEditingTitle] = useState(false)
+
+  // PDF loading states
+  const [pdfDoc, setPdfDoc] = useState<pdfjsLib.PDFDocumentProxy | null>(null)
+  const [numPages, setNumPages] = useState<number>(0)
+  const [currentPage, setCurrentPage] = useState<number>(1)
+  const [pdfLoading, setPdfLoading] = useState<boolean>(true)
+  const [pdfError, setPdfError] = useState<string | null>(null)
+  const [zoom, setZoom] = useState<number>(1.2)
+
+  // Tool states
+  const [currentTool, setCurrentTool] = useState<ToolType>('highlighter')
+  const [highlighterColor, setHighlighterColor] = useState<HighlighterColor>('yellow')
+  const [penColor, setPenColor] = useState<string>('#000000')
+  const [penWidth, setPenWidth] = useState<number>(3)
+  const [textSize, setTextSize] = useState<number>(18)
+  const [textColor, setTextColor] = useState<string>('#000000')
+  const [isMuted, setIsMuted] = useState<boolean>(false)
+
+  // Annotations state: array of PageAnnotations
+  const [annotations, setAnnotations] = useState<PageAnnotations[]>(
+    initialDoc.annotations && Array.isArray(initialDoc.annotations)
+      ? initialDoc.annotations
+      : []
+  )
+  const [isDirty, setIsDirty] = useState<boolean>(false)
+
+  // History stack for undo / redo
+  const [history, setHistory] = useState<PageAnnotations[][]>([])
+  const [historyIndex, setHistoryIndex] = useState<number>(-1)
+
+  // In-flight drawing stroke and text selection
+  const isDrawingRef = useRef<boolean>(false)
+  const currentStrokeRef = useRef<DrawingStroke | null>(null)
+  const isSelectingHighlightRef = useRef<boolean>(false)
+
+  // Canvas & overlay elements
+  const pdfCanvasRef = useRef<HTMLCanvasElement | null>(null)
+  const annotationCanvasRef = useRef<HTMLCanvasElement | null>(null)
+  const textLayerRef = useRef<HTMLDivElement | null>(null)
+  const containerRef = useRef<HTMLDivElement | null>(null)
+
+  // Status and Modals
+  const [isSaving, startSaveTransition] = useTransition()
+  const [saveSuccess, setSaveSuccess] = useState(false)
+  const [isDownloading, setIsDownloading] = useState(false)
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)
+  const [isDeleting, startDeleteTransition] = useTransition()
+  const [unsavedLeaveOpen, setUnsavedLeaveOpen] = useState(false)
+
+  // Preload sounds on mount and cleanup on unmount
+  useEffect(() => {
+    soundManager.preloadSounds().catch(() => {})
+    return () => {
+      soundManager.stopDrawingSound(false)
+    }
+  }, [])
+
+  // Stop any active drawing sound when tool changes
+  useEffect(() => {
+    soundManager.stopDrawingSound(false)
+  }, [currentTool])
+
+  // Handle browser beforeunload warning when isDirty
+  useEffect(() => {
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (isDirty) {
+        e.preventDefault()
+        e.returnValue = ''
+      }
+    }
+    window.addEventListener('beforeunload', handleBeforeUnload)
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload)
+  }, [isDirty])
+
+  const [loadedUrl, setLoadedUrl] = useState(signedUrl)
+  if (loadedUrl !== signedUrl) {
+    setLoadedUrl(signedUrl)
+    setPdfLoading(true)
+    setPdfError(null)
+  }
+
+  // Load PDF from signedUrl
+  useEffect(() => {
+    let cancelled = false
+
+    const load = async () => {
+      try {
+        if (!pdfjsLib.GlobalWorkerOptions.workerSrc) {
+          pdfjsLib.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs'
+        }
+        const loadingTask = pdfjsLib.getDocument({
+          url: signedUrl,
+          cMapUrl: `https://cdn.jsdelivr.net/npm/pdfjs-dist@${pdfjsLib.version || '6.4.299'}/cmaps/`,
+          cMapPacked: true,
+        })
+        const loadedPdf = await loadingTask.promise
+        if (!cancelled) {
+          setPdfDoc(loadedPdf)
+          setNumPages(loadedPdf.numPages)
+          setPdfLoading(false)
+        }
+      } catch (err: unknown) {
+        if (!cancelled) {
+          console.error('Error loading PDF document:', err)
+          setPdfError(err instanceof Error ? err.message : 'Failed to load PDF file')
+          setPdfLoading(false)
+        }
+      }
+    }
+
+    load()
+    return () => {
+      cancelled = true
+    }
+  }, [signedUrl])
+
+  // Get current page annotations
+  const getCurrentPageAnnotations = useCallback((): PageAnnotations => {
+    const found = annotations.find((p) => p.pageNumber === currentPage)
+    return found || { pageNumber: currentPage, strokes: [], texts: [] }
+  }, [annotations, currentPage])
+
+  // Redraw annotation canvas
+  const redrawAnnotations = useCallback(() => {
+    const canvas = annotationCanvasRef.current
+    if (!canvas) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
+    const pageData = getCurrentPageAnnotations()
+
+    // Draw all strokes
+    pageData.strokes.forEach((stroke) => {
+      ctx.save()
+
+      if (stroke.rect) {
+        // Text-recognition snapped highlight box
+        ctx.globalCompositeOperation = 'multiply'
+        ctx.fillStyle = stroke.color
+        ctx.globalAlpha = stroke.opacity || 0.45
+        ctx.fillRect(
+          stroke.rect.x * zoom,
+          stroke.rect.y * zoom,
+          stroke.rect.width * zoom,
+          stroke.rect.height * zoom
+        )
+      } else if (stroke.points && stroke.points.length >= 2) {
+        ctx.beginPath()
+
+        if (stroke.type === 'highlighter') {
+          ctx.globalCompositeOperation = 'multiply'
+          ctx.strokeStyle = stroke.color
+          ctx.globalAlpha = stroke.opacity || 0.45
+          ctx.lineWidth = stroke.width * zoom
+          ctx.lineCap = 'round'
+          ctx.lineJoin = 'round'
+        } else {
+          ctx.globalCompositeOperation = 'source-over'
+          ctx.strokeStyle = stroke.color
+          ctx.globalAlpha = stroke.opacity || 1
+          ctx.lineWidth = stroke.width * zoom
+          ctx.lineCap = 'round'
+          ctx.lineJoin = 'round'
+        }
+
+        const p0 = stroke.points[0]
+        ctx.moveTo(p0.x * zoom, p0.y * zoom)
+        for (let i = 1; i < stroke.points.length; i++) {
+          const p = stroke.points[i]
+          ctx.lineTo(p.x * zoom, p.y * zoom)
+        }
+        ctx.stroke()
+      }
+
+      ctx.restore()
+    })
+  }, [getCurrentPageAnnotations, zoom])
+
+  // Automatically redraw when annotations change
+  useEffect(() => {
+    redrawAnnotations()
+  }, [annotations, redrawAnnotations])
+
+  // Update selection highlight color on text layer
+  useEffect(() => {
+    if (textLayerRef.current) {
+      textLayerRef.current.style.setProperty(
+        '--selection-color',
+        `${HIGHLIGHTER_SOUND_MAP[highlighterColor].hex}66`
+      )
+    }
+  }, [highlighterColor])
+
+  // Render PDF Page onto pdfCanvas and TextLayer
+  useEffect(() => {
+    if (!pdfDoc || currentPage < 1 || currentPage > numPages) return
+
+    let renderTask: pdfjsLib.RenderTask | null = null
+    let activeTextLayer: pdfjsLib.TextLayer | null = null
+    let cancelled = false
+
+    const renderPage = async () => {
+      try {
+        const page = await pdfDoc.getPage(currentPage)
+        const viewport = page.getViewport({ scale: zoom })
+
+        const pdfCanvas = pdfCanvasRef.current
+        const annotCanvas = annotationCanvasRef.current
+        const textContainer = textLayerRef.current
+        if (!pdfCanvas || !annotCanvas) return
+
+        const ctx = pdfCanvas.getContext('2d')
+        if (!ctx) return
+
+        // Set dimensions
+        pdfCanvas.width = viewport.width
+        pdfCanvas.height = viewport.height
+        pdfCanvas.style.width = `${viewport.width}px`
+        pdfCanvas.style.height = `${viewport.height}px`
+
+        annotCanvas.width = viewport.width
+        annotCanvas.height = viewport.height
+        annotCanvas.style.width = `${viewport.width}px`
+        annotCanvas.style.height = `${viewport.height}px`
+
+        if (textContainer) {
+          textContainer.style.width = `${viewport.width}px`
+          textContainer.style.height = `${viewport.height}px`
+          textContainer.style.setProperty('--total-scale-factor', `${zoom}`)
+          textContainer.style.setProperty('--scale-round-x', '1px')
+          textContainer.style.setProperty('--scale-round-y', '1px')
+          textContainer.style.setProperty(
+            '--selection-color',
+            `${HIGHLIGHTER_SOUND_MAP[highlighterColor].hex}66`
+          )
+          textContainer.style.color = 'transparent'
+          textContainer.style.webkitTextFillColor = 'transparent'
+          textContainer.innerHTML = ''
+        }
+
+        renderTask = page.render({
+          canvasContext: ctx,
+          viewport,
+          canvas: pdfCanvas,
+        })
+        await renderTask.promise
+        if (cancelled) return
+
+        // Render TextLayer for text recognition & highlighting
+        if (textContainer) {
+          const textContent = await page.getTextContent()
+          if (!cancelled) {
+            activeTextLayer = new pdfjsLib.TextLayer({
+              textContentSource: textContent,
+              container: textContainer,
+              viewport,
+            })
+            await activeTextLayer.render()
+          }
+        }
+
+        redrawAnnotations()
+      } catch (err: unknown) {
+        if ((err as { name?: string })?.name !== 'RenderingCancelledException') {
+          console.error('Page render error:', err)
+        }
+      }
+    }
+
+    renderPage()
+    return () => {
+      cancelled = true
+      if (renderTask) {
+        renderTask.cancel()
+      }
+      if (activeTextLayer) {
+        activeTextLayer.cancel()
+      }
+    }
+  }, [pdfDoc, currentPage, zoom, numPages, highlighterColor, redrawAnnotations])
+
+  // Update annotations state and history
+  const updateAnnotationsState = useCallback(
+    (newAnnotations: PageAnnotations[]) => {
+      setAnnotations(newAnnotations)
+      setIsDirty(true)
+
+      // Push to history
+      const nextHistory = history.slice(0, historyIndex + 1)
+      nextHistory.push(newAnnotations)
+      setHistory(nextHistory)
+      setHistoryIndex(nextHistory.length - 1)
+    },
+    [history, historyIndex]
+  )
+
+  // Undo and Redo handlers
+  const handleUndo = () => {
+    if (historyIndex > 0) {
+      const prev = history[historyIndex - 1]
+      setHistoryIndex(historyIndex - 1)
+      setAnnotations(prev)
+      setIsDirty(true)
+    }
+  }
+
+  const handleRedo = () => {
+    if (historyIndex < history.length - 1) {
+      const next = history[historyIndex + 1]
+      setHistoryIndex(historyIndex + 1)
+      setAnnotations(next)
+      setIsDirty(true)
+    }
+  }
+
+  // Clear current page annotations
+  const handleClearPage = () => {
+    const next = annotations.map((p) =>
+      p.pageNumber === currentPage ? { ...p, strokes: [], texts: [] } : p
+    )
+    updateAnnotationsState(next)
+  }
+
+  // Pointer down on text layer (starts audio & selection mode)
+  const handleTextLayerPointerDown = () => {
+    if (currentTool !== 'highlighter') return
+    isSelectingHighlightRef.current = true
+    soundManager.startDrawingSound('highlighter', highlighterColor)
+  }
+
+  // Global pointer up handler for text recognition highlighting
+  useEffect(() => {
+    const handleGlobalPointerUp = () => {
+      if (!isSelectingHighlightRef.current) return
+      isSelectingHighlightRef.current = false
+      soundManager.stopDrawingSound()
+
+      if (currentTool !== 'highlighter') return
+
+      const selection = window.getSelection()
+      if (!selection || selection.isCollapsed || selection.rangeCount === 0) {
+        return
+      }
+
+      // Check text is not empty
+      if (!selection.toString().trim()) {
+        selection.removeAllRanges()
+        return
+      }
+
+      const range = selection.getRangeAt(0)
+      const textLayerEl = textLayerRef.current
+      if (!textLayerEl) return
+
+      // Ensure selection was on our document text layer
+      if (
+        !textLayerEl.contains(range.commonAncestorContainer) &&
+        !textLayerEl.contains(range.startContainer)
+      ) {
+        return
+      }
+
+      const clientRects = Array.from(range.getClientRects())
+      if (clientRects.length === 0) return
+
+      const containerRect = textLayerEl.getBoundingClientRect()
+      const rawRects = clientRects
+        .filter((r) => r.width > 2 && r.height > 2)
+        .filter(
+          (r) =>
+            r.right > containerRect.left &&
+            r.left < containerRect.right &&
+            r.bottom > containerRect.top &&
+            r.top < containerRect.bottom
+        )
+        .map((r) => {
+          const left = Math.max(r.left, containerRect.left)
+          const top = Math.max(r.top, containerRect.top)
+          const right = Math.min(r.right, containerRect.right)
+          const bottom = Math.min(r.bottom, containerRect.bottom)
+          return {
+            x: (left - containerRect.left) / zoom,
+            y: (top - containerRect.top) / zoom,
+            width: (right - left) / zoom,
+            height: (bottom - top) / zoom,
+          }
+        })
+
+      if (rawRects.length === 0) return
+
+      const mergedRects = mergeLineRects(rawRects)
+      if (mergedRects.length === 0) return
+
+      const colorHex = HIGHLIGHTER_SOUND_MAP[highlighterColor].hex
+      const newStrokes: DrawingStroke[] = mergedRects.map((rect) => ({
+        id: crypto.randomUUID(),
+        type: 'highlighter',
+        color: colorHex,
+        width: rect.height,
+        opacity: 0.45,
+        points: [
+          { x: rect.x, y: rect.y + rect.height / 2 },
+          { x: rect.x + rect.width, y: rect.y + rect.height / 2 },
+        ],
+        rect,
+      }))
+
+      const pageData = getCurrentPageAnnotations()
+      const updatedPage: PageAnnotations = {
+        ...pageData,
+        strokes: [...pageData.strokes, ...newStrokes],
+      }
+
+      const nextAnnotations = annotations.some((p) => p.pageNumber === currentPage)
+        ? annotations.map((p) => (p.pageNumber === currentPage ? updatedPage : p))
+        : [...annotations, updatedPage]
+
+      updateAnnotationsState(nextAnnotations)
+      selection.removeAllRanges()
+    }
+
+    window.addEventListener('pointerup', handleGlobalPointerUp)
+    return () => {
+      window.removeEventListener('pointerup', handleGlobalPointerUp)
+    }
+  }, [
+    currentTool,
+    highlighterColor,
+    zoom,
+    currentPage,
+    annotations,
+    getCurrentPageAnnotations,
+    updateAnnotationsState,
+  ])
+
+  // Pointer event handlers for drawing & audio
+  const getCanvasCoords = (e: React.PointerEvent<HTMLCanvasElement>): Point => {
+    const canvas = annotationCanvasRef.current
+    if (!canvas) return { x: 0, y: 0 }
+    const rect = canvas.getBoundingClientRect()
+    return {
+      x: (e.clientX - rect.left) / zoom,
+      y: (e.clientY - rect.top) / zoom,
+    }
+  }
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (currentTool === 'eraser') {
+      handleEraseAt(e)
+      return
+    }
+
+    if (currentTool !== 'pen') {
+      return
+    }
+
+    isDrawingRef.current = true
+    const pt = getCanvasCoords(e)
+
+    currentStrokeRef.current = {
+      id: crypto.randomUUID(),
+      type: 'pen',
+      color: penColor,
+      width: penWidth,
+      opacity: 1,
+      points: [pt],
+    }
+
+    // Start playing sound once for this pen stroke
+    soundManager.startDrawingSound('pen')
+  }
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (currentTool === 'eraser' && (e.buttons === 1 || e.buttons === 2)) {
+      handleEraseAt(e)
+      return
+    }
+
+    if (!isDrawingRef.current || !currentStrokeRef.current) return
+
+    const pt = getCanvasCoords(e)
+    const stroke = currentStrokeRef.current
+    const lastPt = stroke.points[stroke.points.length - 1]
+
+    // Distance threshold to avoid duplicate redundant points
+    const dx = pt.x - lastPt.x
+    const dy = pt.y - lastPt.y
+    if (dx * dx + dy * dy < 4) return
+
+    stroke.points.push(pt)
+
+    // Incremental draw on canvas for instant visual response
+    const canvas = annotationCanvasRef.current
+    if (!canvas) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+
+    ctx.save()
+    ctx.globalCompositeOperation = 'source-over'
+    ctx.strokeStyle = stroke.color
+    ctx.globalAlpha = stroke.opacity || 1
+    ctx.lineWidth = stroke.width * zoom
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+
+    ctx.beginPath()
+    ctx.moveTo(lastPt.x * zoom, lastPt.y * zoom)
+    ctx.lineTo(pt.x * zoom, pt.y * zoom)
+    ctx.stroke()
+    ctx.restore()
+  }
+
+  const handlePointerUp = () => {
+    // Stop the drawing audio when stroke finishes
+    soundManager.stopDrawingSound()
+
+    if (!isDrawingRef.current || !currentStrokeRef.current) return
+    isDrawingRef.current = false
+
+    const completedStroke = currentStrokeRef.current
+    currentStrokeRef.current = null
+
+    if (completedStroke.points.length < 2) return
+
+    const pageData = getCurrentPageAnnotations()
+    const updatedPage: PageAnnotations = {
+      ...pageData,
+      strokes: [...pageData.strokes, completedStroke],
+    }
+
+    const nextAnnotations = annotations.some((p) => p.pageNumber === currentPage)
+      ? annotations.map((p) => (p.pageNumber === currentPage ? updatedPage : p))
+      : [...annotations, updatedPage]
+
+    updateAnnotationsState(nextAnnotations)
+    redrawAnnotations()
+  }
+
+  // Erase stroke or text near pointer
+  const handleEraseAt = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const pt = getCanvasCoords(e)
+    const pageData = getCurrentPageAnnotations()
+    const threshold = 18
+
+    // Filter out strokes that pass close to pt or contain pt in their rect
+    const filteredStrokes = pageData.strokes.filter((stroke) => {
+      if (stroke.rect) {
+        const pad = 4
+        const inRect =
+          pt.x >= stroke.rect.x - pad &&
+          pt.x <= stroke.rect.x + stroke.rect.width + pad &&
+          pt.y >= stroke.rect.y - pad &&
+          pt.y <= stroke.rect.y + stroke.rect.height + pad
+        return !inRect
+      }
+      return !stroke.points.some((p) => {
+        const d = Math.hypot(p.x - pt.x, p.y - pt.y)
+        return d <= threshold + stroke.width / 2
+      })
+    })
+
+    // Filter out texts near pt
+    const filteredTexts = pageData.texts.filter((t) => {
+      const d = Math.hypot(t.x - pt.x, t.y - pt.y)
+      return d > threshold + 15
+    })
+
+    if (
+      filteredStrokes.length !== pageData.strokes.length ||
+      filteredTexts.length !== pageData.texts.length
+    ) {
+      const updatedPage: PageAnnotations = {
+        ...pageData,
+        strokes: filteredStrokes,
+        texts: filteredTexts,
+      }
+      const nextAnnotations = annotations.map((p) =>
+        p.pageNumber === currentPage ? updatedPage : p
+      )
+      updateAnnotationsState(nextAnnotations)
+      redrawAnnotations()
+    }
+  }
+
+  // Text insertion on click when text tool is active
+  const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (currentTool !== 'text') return
+
+    const canvas = annotationCanvasRef.current
+    if (!canvas) return
+    const rect = canvas.getBoundingClientRect()
+    const x = (e.clientX - rect.left) / zoom
+    const y = (e.clientY - rect.top) / zoom
+
+    const defaultText = prompt('Enter your note text:')
+    if (!defaultText || !defaultText.trim()) return
+
+    const newText: TextAnnotation = {
+      id: crypto.randomUUID(),
+      x,
+      y,
+      text: defaultText.trim(),
+      color: textColor,
+      fontSize: textSize,
+    }
+
+    const pageData = getCurrentPageAnnotations()
+    const updatedPage: PageAnnotations = {
+      ...pageData,
+      texts: [...pageData.texts, newText],
+    }
+
+    const nextAnnotations = annotations.some((p) => p.pageNumber === currentPage)
+      ? annotations.map((p) => (p.pageNumber === currentPage ? updatedPage : p))
+      : [...annotations, updatedPage]
+
+    updateAnnotationsState(nextAnnotations)
+  }
+
+  // Text edit / delete
+  const handleEditText = (textId: string, currentVal: string) => {
+    const updated = prompt('Edit note text:', currentVal)
+    if (updated === null) return
+
+    const pageData = getCurrentPageAnnotations()
+    let updatedTexts: TextAnnotation[] = []
+    if (updated.trim() === '') {
+      // delete
+      updatedTexts = pageData.texts.filter((t) => t.id !== textId)
+    } else {
+      updatedTexts = pageData.texts.map((t) =>
+        t.id === textId ? { ...t, text: updated.trim() } : t
+      )
+    }
+
+    const nextAnnotations = annotations.map((p) =>
+      p.pageNumber === currentPage ? { ...p, texts: updatedTexts } : p
+    )
+    updateAnnotationsState(nextAnnotations)
+  }
+
+  const handleDeleteText = (textId: string) => {
+    const nextAnnotations = annotations.map((p) =>
+      p.pageNumber === currentPage
+        ? { ...p, texts: p.texts.filter((t) => t.id !== textId) }
+        : p
+    )
+    updateAnnotationsState(nextAnnotations)
+  }
+
+  // Save annotations to database
+  const handleSave = () => {
+    startSaveTransition(async () => {
+      const res = await saveDocumentAnnotations(doc.id, annotations)
+      if (res.success) {
+        setIsDirty(false)
+        setSaveSuccess(true)
+        setTimeout(() => setSaveSuccess(false), 2500)
+      } else {
+        alert(`Error saving document: ${res.error}`)
+      }
+    })
+  }
+
+  // Rename document
+  const handleRename = async () => {
+    if (!title.trim() || title === doc.title) {
+      setIsEditingTitle(false)
+      return
+    }
+    const res = await updateHighlightDocument(doc.id, { title: title.trim() })
+    if (res.success && res.document) {
+      setDoc(res.document)
+      setIsEditingTitle(false)
+    }
+  }
+
+  // Delete document
+  const handleDelete = () => {
+    startDeleteTransition(async () => {
+      const res = await deleteHighlightDocument(doc.id)
+      if (res.success) {
+        setIsDirty(false)
+        router.push('/highlight')
+      } else {
+        alert(`Error deleting document: ${res.error}`)
+      }
+    })
+  }
+
+  // Download PDF with baked highlights and markings
+  const handleDownload = async () => {
+    if (!pdfDoc) return
+    setIsDownloading(true)
+
+    try {
+      // 1. Fetch original PDF binary
+      const res = await fetch(signedUrl)
+      if (!res.ok) throw new Error('Could not download original PDF')
+      const originalPdfBytes = await res.arrayBuffer()
+
+      // 2. Load into pdf-lib
+      const pdfLibDoc = await PDFDocument.load(originalPdfBytes)
+      const pages = pdfLibDoc.getPages()
+
+      // 3. Render annotations overlay for each page that has annotations
+      for (let pNum = 1; pNum <= pages.length; pNum++) {
+        const pageData = annotations.find((p) => p.pageNumber === pNum)
+        if (!pageData || (pageData.strokes.length === 0 && pageData.texts.length === 0)) {
+          continue
+        }
+
+        const pdfPage = pages[pNum - 1]
+        const { width: pWidth, height: pHeight } = pdfPage.getSize()
+
+        // Create temporary offscreen canvas at high resolution
+        const exportCanvas = window.document.createElement('canvas')
+        const scale = 2.0 // 2x for sharp crisp vector rendering
+        exportCanvas.width = pWidth * scale
+        exportCanvas.height = pHeight * scale
+
+        const ctx = exportCanvas.getContext('2d')
+        if (!ctx) continue
+
+        // Draw strokes
+        pageData.strokes.forEach((stroke) => {
+          ctx.save()
+
+          if (stroke.rect) {
+            ctx.globalCompositeOperation = 'multiply'
+            ctx.fillStyle = stroke.color
+            ctx.globalAlpha = stroke.opacity || 0.5
+            ctx.fillRect(
+              stroke.rect.x * scale,
+              stroke.rect.y * scale,
+              stroke.rect.width * scale,
+              stroke.rect.height * scale
+            )
+          } else if (stroke.points && stroke.points.length >= 2) {
+            ctx.beginPath()
+
+            if (stroke.type === 'highlighter') {
+              ctx.globalCompositeOperation = 'multiply'
+              ctx.strokeStyle = stroke.color
+              ctx.globalAlpha = 0.5
+              ctx.lineWidth = stroke.width * scale
+              ctx.lineCap = 'round'
+              ctx.lineJoin = 'round'
+            } else {
+              ctx.globalCompositeOperation = 'source-over'
+              ctx.strokeStyle = stroke.color
+              ctx.globalAlpha = stroke.opacity || 1
+              ctx.lineWidth = stroke.width * scale
+              ctx.lineCap = 'round'
+              ctx.lineJoin = 'round'
+            }
+
+            const p0 = stroke.points[0]
+            ctx.moveTo(p0.x * scale, p0.y * scale)
+            for (let i = 1; i < stroke.points.length; i++) {
+              const p = stroke.points[i]
+              ctx.lineTo(p.x * scale, p.y * scale)
+            }
+            ctx.stroke()
+          }
+
+          ctx.restore()
+        })
+
+        // Draw texts
+        pageData.texts.forEach((textItem) => {
+          ctx.save()
+          ctx.font = `600 ${textItem.fontSize * scale}px sans-serif`
+          ctx.fillStyle = textItem.color
+          ctx.fillText(textItem.text, textItem.x * scale, (textItem.y + textItem.fontSize) * scale)
+          ctx.restore()
+        })
+
+        // Export overlay to PNG data URL and embed in PDF
+        const pngDataUrl = exportCanvas.toDataURL('image/png')
+        const embeddedPng = await pdfLibDoc.embedPng(pngDataUrl)
+
+        // pdf-lib origin is bottom-left
+        pdfPage.drawImage(embeddedPng, {
+          x: 0,
+          y: 0,
+          width: pWidth,
+          height: pHeight,
+        })
+      }
+
+      // 4. Save and trigger browser download
+      const modifiedPdfBytes = await pdfLibDoc.save()
+      const blob = new Blob([new Uint8Array(modifiedPdfBytes)], { type: 'application/pdf' })
+      const blobUrl = URL.createObjectURL(blob)
+
+      const a = window.document.createElement('a')
+      a.href = blobUrl
+      a.download = `${doc.title.replace(/[^\w\s-]/g, '')}-highlighted.pdf`
+      window.document.body.appendChild(a)
+      a.click()
+      window.document.body.removeChild(a)
+      URL.revokeObjectURL(blobUrl)
+    } catch (err: unknown) {
+      console.error('Error exporting annotated PDF:', err)
+      alert(err instanceof Error ? err.message : 'Failed to export annotated PDF')
+    } finally {
+      setIsDownloading(false)
+    }
+  }
+
+  // Toggle Mute
+  const handleToggleMute = () => {
+    const nextMuted = !isMuted
+    setIsMuted(nextMuted)
+    soundManager.setMuted(nextMuted)
+  }
+
+  // Back button guard
+  const handleBack = () => {
+    if (isDirty) {
+      setUnsavedLeaveOpen(true)
+    } else {
+      router.push('/highlight')
+    }
+  }
+
+  const currentPageData = getCurrentPageAnnotations()
+
+  return (
+    <div className="flex flex-col min-h-[calc(100vh-5rem)] gap-3 pb-8">
+      {/* Top Header Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3">
+        {/* Back and Title */}
+        <div className="flex items-center gap-3 min-w-0">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={handleBack}
+            className="gap-1.5 shrink-0"
+          >
+            <ChevronLeft className="size-4" />
+            <span className="hidden sm:inline">Back to Highlights</span>
+          </Button>
+
+          <div className="flex items-center gap-2 min-w-0">
+            {isEditingTitle ? (
+              <div className="flex items-center gap-1.5">
+                <Input
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleRename()
+                    if (e.key === 'Escape') {
+                      setTitle(doc.title)
+                      setIsEditingTitle(false)
+                    }
+                  }}
+                  className="h-8 text-base font-semibold w-64"
+                  autoFocus
+                />
+                <Button size="xs" onClick={handleRename}>
+                  Save
+                </Button>
+              </div>
+            ) : (
+              <div className="flex items-center gap-1.5 group">
+                <h1 className="truncate text-lg font-bold tracking-tight max-w-[280px] sm:max-w-md">
+                  {doc.title}
+                </h1>
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  onClick={() => setIsEditingTitle(true)}
+                  className="opacity-60 hover:opacity-100"
+                  title="Rename document"
+                >
+                  <Pencil className="size-3.5" />
+                </Button>
+              </div>
+            )}
+
+            {/* Unsaved Changes Indicator */}
+            {isDirty && (
+              <span className="flex items-center gap-1 rounded-full bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-600 dark:text-amber-400">
+                <span className="size-1.5 rounded-full bg-amber-500 animate-pulse" />
+                Unsaved
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* Action Buttons: Save, Download, Delete */}
+        <div className="flex items-center gap-2">
+          {/* Save Button */}
+          <Button
+            variant={isDirty ? 'default' : 'outline'}
+            size="sm"
+            onClick={handleSave}
+            disabled={isSaving || !isDirty}
+            className="gap-1.5"
+          >
+            {isSaving ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : saveSuccess ? (
+              <Check className="size-4 text-green-500" />
+            ) : (
+              <Save className="size-4" />
+            )}
+            <span>{isSaving ? 'Saving...' : saveSuccess ? 'Saved!' : 'Save'}</span>
+          </Button>
+
+          {/* Download Button */}
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleDownload}
+            disabled={isDownloading || pdfLoading}
+            className="gap-1.5"
+            title="Download PDF with highlights and drawings"
+          >
+            {isDownloading ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : (
+              <Download className="size-4" />
+            )}
+            <span className="hidden sm:inline">
+              {isDownloading ? 'Baking PDF...' : 'Download PDF'}
+            </span>
+          </Button>
+
+          {/* Delete Button */}
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            onClick={() => setDeleteConfirmOpen(true)}
+            title="Delete PDF"
+            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+          >
+            <Trash2 className="size-4 text-destructive" />
+          </Button>
+        </div>
+      </div>
+
+      {/* Floating Sticky Toolbar */}
+      <div className="sticky top-2 z-30">
+        <AnnotatorToolbar
+          currentTool={currentTool}
+          onToolChange={setCurrentTool}
+          highlighterColor={highlighterColor}
+          onHighlighterColorChange={setHighlighterColor}
+          penColor={penColor}
+          onPenColorChange={setPenColor}
+          penWidth={penWidth}
+          onPenWidthChange={setPenWidth}
+          textSize={textSize}
+          onTextSizeChange={setTextSize}
+          textColor={textColor}
+          onTextColorChange={setTextColor}
+          currentPage={currentPage}
+          numPages={numPages}
+          onPageChange={setCurrentPage}
+          zoom={zoom}
+          onZoomChange={setZoom}
+          canUndo={historyIndex > 0}
+          canRedo={historyIndex < history.length - 1}
+          onUndo={handleUndo}
+          onRedo={handleRedo}
+          onClearPage={handleClearPage}
+          isMuted={isMuted}
+          onToggleMute={handleToggleMute}
+        />
+      </div>
+
+      {/* PDF Viewport & Canvas Area */}
+      <div
+        ref={containerRef}
+        className="relative flex-1 flex flex-col items-center justify-start overflow-auto rounded-xl border bg-muted/20 p-4 md:p-8 min-h-[600px]"
+      >
+        {pdfLoading && (
+          <div className="flex flex-col items-center justify-center gap-3 py-32 text-muted-foreground">
+            <Loader2 className="size-8 animate-spin text-primary" />
+            <p className="text-sm font-medium">Loading PDF document...</p>
+          </div>
+        )}
+
+        {pdfError && (
+          <div className="flex flex-col items-center justify-center gap-3 py-32 text-destructive">
+            <AlertCircle className="size-8" />
+            <p className="text-sm font-medium">{pdfError}</p>
+            <Button variant="outline" size="sm" onClick={() => window.location.reload()}>
+              Retry
+            </Button>
+          </div>
+        )}
+
+        {!pdfLoading && !pdfError && (
+          <div
+            className="relative shadow-2xl rounded-sm bg-white overflow-hidden transition-all"
+          >
+            {/* Base PDF Canvas */}
+            <canvas ref={pdfCanvasRef} className="block" />
+
+            {/* Scoped CSS for PDF Text Layer - guarantees 100% invisible transparent text matching canvas glyphs */}
+            <style>{`
+              .pdf-text-layer {
+                color: transparent !important;
+                -webkit-text-fill-color: transparent !important;
+                position: absolute;
+                inset: 0;
+                overflow: hidden;
+                line-height: 1;
+              }
+              .pdf-text-layer span,
+              .pdf-text-layer br {
+                color: transparent !important;
+                -webkit-text-fill-color: transparent !important;
+                position: absolute !important;
+                white-space: pre !important;
+                cursor: text !important;
+                transform-origin: 0% 0% !important;
+                font-size: calc(var(--total-scale-factor, 1) * var(--font-height, 12px)) !important;
+                transform: rotate(var(--rotate, 0deg)) scaleX(var(--scale-x, 1)) !important;
+                -webkit-user-select: text !important;
+                user-select: text !important;
+              }
+              .pdf-text-layer ::selection {
+                background: var(--selection-color, rgba(253, 224, 71, 0.45));
+                color: transparent !important;
+                -webkit-text-fill-color: transparent !important;
+              }
+              .pdf-text-layer ::-moz-selection {
+                background: var(--selection-color, rgba(253, 224, 71, 0.45));
+                color: transparent !important;
+                -webkit-text-fill-color: transparent !important;
+              }
+            `}</style>
+
+            {/* PDF.js Text Layer for text recognition & selection */}
+            <div
+              ref={textLayerRef}
+              className="pdf-text-layer textLayer absolute inset-0 z-10"
+              style={{
+                color: 'transparent',
+                WebkitTextFillColor: 'transparent',
+                pointerEvents: currentTool === 'highlighter' ? 'auto' : 'none',
+                cursor: currentTool === 'highlighter' ? 'text' : 'default',
+              }}
+              onPointerDown={handleTextLayerPointerDown}
+            />
+
+            {/* Interactive Annotation Canvas */}
+            <canvas
+              ref={annotationCanvasRef}
+              className="absolute inset-0 z-20 touch-none"
+              style={{
+                pointerEvents: currentTool === 'highlighter' ? 'none' : 'auto',
+                cursor:
+                  currentTool === 'pen'
+                    ? 'crosshair'
+                    : currentTool === 'text'
+                    ? 'text'
+                    : currentTool === 'eraser'
+                    ? 'cell'
+                    : 'default',
+              }}
+              onPointerDown={handlePointerDown}
+              onPointerMove={handlePointerMove}
+              onPointerUp={handlePointerUp}
+              onPointerCancel={handlePointerUp}
+              onPointerLeave={handlePointerUp}
+              onClick={handleCanvasClick}
+            />
+
+            {/* Placed Text Annotations Overlay */}
+            <div className="absolute inset-0 pointer-events-none z-30 overflow-hidden">
+              {currentPageData.texts.map((item) => (
+                <div
+                  key={item.id}
+                  className="absolute pointer-events-auto group/item flex items-center gap-1 rounded bg-background/80 px-1.5 py-0.5 shadow-xs border border-border/40 backdrop-blur-xs transition-shadow hover:ring-1 hover:ring-primary"
+                  style={{
+                    left: `${item.x * zoom}px`,
+                    top: `${item.y * zoom}px`,
+                    fontSize: `${item.fontSize * zoom}px`,
+                    color: item.color,
+                  }}
+                  onDoubleClick={() => handleEditText(item.id, item.text)}
+                >
+                  <span className="font-medium whitespace-pre-wrap">{item.text}</span>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      handleDeleteText(item.id)
+                    }}
+                    className="opacity-0 group-hover/item:opacity-100 rounded hover:bg-destructive/10 p-0.5 text-destructive ml-1"
+                    title="Delete note"
+                  >
+                    <Trash2 className="size-3 text-destructive" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Unsaved Changes Leave Confirmation Modal */}
+      <Dialog open={unsavedLeaveOpen} onOpenChange={setUnsavedLeaveOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Unsaved Changes</DialogTitle>
+            <DialogDescription>
+              You have unsaved highlights and notes on this document. If you leave now, your recent markings will be lost.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="mt-4 gap-2">
+            <Button
+              variant="outline"
+              onClick={() => setUnsavedLeaveOpen(false)}
+            >
+              Keep Editing
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setIsDirty(false)
+                setUnsavedLeaveOpen(false)
+                router.push('/highlight')
+              }}
+              className="text-destructive hover:bg-destructive/10 hover:text-destructive border-destructive/30"
+            >
+              Leave Without Saving
+            </Button>
+            <Button
+              onClick={async () => {
+                await saveDocumentAnnotations(doc.id, annotations)
+                setIsDirty(false)
+                setUnsavedLeaveOpen(false)
+                router.push('/highlight')
+              }}
+            >
+              Save & Leave
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Confirmation Modal */}
+      <Dialog open={deleteConfirmOpen} onOpenChange={setDeleteConfirmOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Delete Document</DialogTitle>
+            <DialogDescription>
+              Are you sure you want to permanently delete &ldquo;{doc.title}&rdquo;? This cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="mt-4">
+            <Button
+              variant="outline"
+              onClick={() => setDeleteConfirmOpen(false)}
+              disabled={isDeleting}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={handleDelete}
+              disabled={isDeleting}
+              className="gap-1.5 hover:bg-red-700 dark:hover:bg-red-600 hover:shadow-md transition-all active:scale-[0.98]"
+            >
+              {isDeleting ? (
+                <>
+                  <Loader2 className="mr-2 size-4 animate-spin" />
+                  Deleting...
+                </>
+              ) : (
+                <>
+                  <Trash2 className="size-4" />
+                  Delete Document
+                </>
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  )
+}
