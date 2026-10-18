@@ -9,16 +9,6 @@ const fontSans = Inter({
   variable: "--font-sans",
 });
 
-const fontSerif = Inter({
-  subsets: ["latin"],
-  variable: "--font-serif",
-});
-
-const fontMono = Inter({
-  subsets: ["latin"],
-  variable: "--font-mono",
-});
-
 export const metadata: Metadata = {
   title: "Sonic Ink",
   description: "Sonic Ink",
@@ -37,7 +27,7 @@ export default function RootLayout({
   return (
     <html lang="en" className="h-full antialiased">
       <body
-        className={`${fontSans.variable} ${fontSerif.variable} ${fontMono.variable} min-h-full flex flex-col`}
+        className={`${fontSans.variable} min-h-full flex flex-col font-sans`}
       >
         {children}
       </body>

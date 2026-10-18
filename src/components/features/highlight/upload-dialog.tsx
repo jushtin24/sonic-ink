@@ -15,7 +15,11 @@ import { Button } from '@/src/components/ui/button'
 import { Input } from '@/src/components/ui/input'
 import { Label } from '@/src/components/ui/label'
 import { Badge } from '@/src/components/ui/badge'
-import { uploadHighlightDocument } from '@/src/app/actions/highlight'
+import { createClient } from '@/src/lib/supabase/client'
+import {
+  uploadHighlightDocument,
+  createHighlightDocumentRecord,
+} from '@/src/app/actions/highlight'
 import { UploadCloud, FileText, X, Loader2, Tag as TagIcon, Plus } from 'lucide-react'
 
 interface UploadDialogProps {
@@ -46,8 +50,8 @@ export function UploadDialog({
       setError('Please select a valid PDF file.')
       return
     }
-    if (selectedFile.size > 5 * 1024 * 1024) {
-      setError('File size must be 5MB or less.')
+    if (selectedFile.size > 40 * 1024 * 1024) {
+      setError('File size must be 40MB or less.')
       return
     }
     setError(null)
@@ -106,26 +110,80 @@ export function UploadDialog({
       return
     }
 
-    if (file.size > 5 * 1024 * 1024) {
-      setError('File size must be 5MB or less.')
+    if (file.size > 40 * 1024 * 1024) {
+      setError('File size must be 40MB or less.')
       return
     }
 
     setError(null)
     startTransition(async () => {
-      const formData = new FormData()
-      formData.append('file', file)
-      formData.append('title', title.trim() || file.name)
-      formData.append('tags', JSON.stringify(tags))
+      try {
+        const docId = crypto.randomUUID()
+        const docTitle = title.trim() || file.name.replace(/\.[^/.]+$/, '')
 
-      const res = await uploadHighlightDocument(formData)
-      if (res.success && res.document) {
-        resetForm()
-        onOpenChange(false)
-        if (onSuccess) onSuccess()
-        router.push(`/highlight/${res.document.id}`)
-      } else {
-        setError(res.error || 'Failed to upload document')
+        // Client-side direct upload to Supabase Storage:
+        // Bypasses Vercel's 4.5MB Serverless Function payload limit,
+        // allowing fast, direct uploads up to 40MB directly to cloud storage.
+        const supabase = createClient()
+        const {
+          data: { user },
+          error: userError,
+        } = await supabase.auth.getUser()
+
+        if (userError || !user) {
+          setError('You must be signed in to upload documents.')
+          return
+        }
+
+        const filePath = `${user.id}/${docId}.pdf`
+
+        const { error: storageError } = await supabase.storage
+          .from('highlight_documents')
+          .upload(filePath, file, {
+            contentType: 'application/pdf',
+            upsert: false,
+          })
+
+        if (storageError) {
+          // If direct storage upload failed and file is small enough (<= 4.5MB), fallback to Server Action
+          if (file.size <= 4.5 * 1024 * 1024) {
+            const formData = new FormData()
+            formData.append('file', file)
+            formData.append('title', docTitle)
+            formData.append('tags', JSON.stringify(tags))
+
+            const res = await uploadHighlightDocument(formData)
+            if (res.success && res.document) {
+              resetForm()
+              onOpenChange(false)
+              if (onSuccess) onSuccess()
+              router.push(`/highlight/${res.document.id}`)
+              return
+            }
+          }
+          setError(`Upload failed: ${storageError.message}`)
+          return
+        }
+
+        // Record document metadata in database via server action
+        const res = await createHighlightDocumentRecord({
+          id: docId,
+          title: docTitle,
+          filePath,
+          fileSize: file.size,
+          tags,
+        })
+
+        if (res.success && res.document) {
+          resetForm()
+          onOpenChange(false)
+          if (onSuccess) onSuccess()
+          router.push(`/highlight/${res.document.id}`)
+        } else {
+          setError(res.error || 'Failed to create document record')
+        }
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : 'An error occurred during upload')
       }
     })
   }
@@ -186,7 +244,7 @@ export function UploadDialog({
                 <UploadCloud className="size-6 text-primary" />
               </div>
               <p className="text-sm font-medium">Click to upload or drag & drop</p>
-              <p className="mt-1 text-xs text-muted-foreground">PDF files up to 5MB</p>
+              <p className="mt-1 text-xs text-muted-foreground">PDF files up to 40MB</p>
             </div>
           ) : (
             <div className="flex items-center justify-between rounded-lg border bg-muted/40 p-3">

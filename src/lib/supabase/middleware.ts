@@ -30,17 +30,20 @@ export async function updateSession(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser()
 
-  // Redirect unauthenticated users away from protected routes
-  const isAuthRoute = request.nextUrl.pathname.startsWith('/login')
+  const pathname = request.nextUrl.pathname
+  const isLoginRoute = pathname.startsWith('/login')
+  const isAuthCallbackRoute = pathname.startsWith('/auth')
+  const isPublicRoute = isLoginRoute || isAuthCallbackRoute
 
-  if (!user && !isAuthRoute) {
+  // Redirect unauthenticated users away from protected routes
+  if (!user && !isPublicRoute) {
     const url = request.nextUrl.clone()
     url.pathname = '/login'
     return NextResponse.redirect(url)
   }
 
-  // Redirect authenticated users away from auth routes to highlight page
-  if (user && isAuthRoute) {
+  // Redirect authenticated users away from login page to highlight page
+  if (user && isLoginRoute) {
     const url = request.nextUrl.clone()
     url.pathname = '/highlight'
     return NextResponse.redirect(url)

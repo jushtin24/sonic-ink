@@ -1,11 +1,4 @@
-import { createClient } from '@/src/lib/supabase/server'
-
-export default async function NotesPage() {
-  const supabase = await createClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
-
+export default function NotesPage() {
   return (
     <div className="p-2">
       <h1 className="text-2xl font-semibold">Notes</h1>

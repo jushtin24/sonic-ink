@@ -160,10 +160,10 @@ export async function uploadHighlightDocument(formData: FormData) {
       return { success: false, error: 'Only PDF files are supported' }
     }
 
-    // Limit to 5MB
-    const MAX_SIZE = 5 * 1024 * 1024
+    // Limit to 40MB
+    const MAX_SIZE = 40 * 1024 * 1024
     if (file.size > MAX_SIZE) {
-      return { success: false, error: 'File size exceeds 5MB limit' }
+      return { success: false, error: 'File size exceeds 40MB limit' }
     }
 
     const customTitle = formData.get('title') as string | null
@@ -224,6 +224,54 @@ export async function uploadHighlightDocument(formData: FormData) {
     return {
       success: false,
       error: err instanceof Error ? err.message : 'Unknown error during upload',
+    }
+  }
+}
+
+export async function createHighlightDocumentRecord(params: {
+  id: string
+  title: string
+  filePath: string
+  fileSize: number
+  tags: string[]
+}) {
+  try {
+    const supabase = await createClient()
+    const {
+      data: { user },
+    } = await supabase.auth.getUser()
+
+    if (!user) {
+      return { success: false, error: 'Unauthorized' }
+    }
+
+    const { data: newDoc, error: insertError } = await supabase
+      .from('highlight_documents')
+      .insert({
+        id: params.id,
+        user_id: user.id,
+        title: params.title,
+        file_path: params.filePath,
+        file_size: params.fileSize,
+        tags: params.tags,
+        annotations: [],
+      })
+      .select()
+      .single()
+
+    if (insertError) {
+      console.error('DB insert error:', insertError)
+      await supabase.storage.from('highlight_documents').remove([params.filePath])
+      return { success: false, error: insertError.message }
+    }
+
+    revalidatePath('/highlight')
+    return { success: true, document: newDoc as HighlightDocument }
+  } catch (err: unknown) {
+    console.error('Error creating highlight document record:', err)
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : 'Unknown error creating document record',
     }
   }
 }
