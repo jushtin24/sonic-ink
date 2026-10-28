@@ -12,6 +12,8 @@ export interface HighlightDocument {
 
 export type HighlighterColor = 'yellow' | 'blue' | 'red' | 'green'
 
+export type HighlighterMode = 'text' | 'freehand'
+
 export type ToolType = 'select' | 'highlighter' | 'pen' | 'text' | 'eraser'
 
 export interface Point {

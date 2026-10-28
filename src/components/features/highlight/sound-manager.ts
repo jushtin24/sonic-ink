@@ -2,20 +2,25 @@ import { HighlighterColor, HIGHLIGHTER_SOUND_MAP, PEN_SOUND } from '@/src/types/
 
 class SoundManager {
   private audioContext: AudioContext | null = null
+  private rawBuffers: Map<string, ArrayBuffer> = new Map()
   private audioBuffers: Map<string, AudioBuffer> = new Map()
+  private audioElements: Map<string, HTMLAudioElement> = new Map()
   private isMuted: boolean = false
   private currentSource: AudioBufferSourceNode | null = null
   private currentGainNode: GainNode | null = null
   private fallbackAudio: HTMLAudioElement | null = null
   private isPlaying: boolean = false
   private isLoaded: boolean = false
+  private strokeStartTime: number = 0
 
   constructor() {
     // AudioContext is initialized on first user interaction
   }
 
   private initContext() {
-    if (!this.audioContext && typeof window !== 'undefined') {
+    if (typeof window === 'undefined') return
+
+    if (!this.audioContext) {
       const AudioCtx =
         window.AudioContext ||
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
@@ -23,31 +28,62 @@ class SoundManager {
         this.audioContext = new AudioCtx()
       }
     }
+
     if (this.audioContext && this.audioContext.state === 'suspended') {
       this.audioContext.resume().catch(() => {})
     }
   }
 
-  public async preloadSounds() {
-    if (typeof window === 'undefined' || this.isLoaded) return
+  public unlockAudio() {
     this.initContext()
-    if (!this.audioContext) return
+  }
+
+  public async preloadSounds() {
+    if (typeof window === 'undefined') return
 
     const soundUrls: string[] = [
       PEN_SOUND,
       ...Object.values(HIGHLIGHTER_SOUND_MAP).map((h) => h.sound),
     ]
 
+    // Pre-create HTMLAudioElements as instant reliable fallback
+    soundUrls.forEach((url) => {
+      try {
+        if (!this.audioElements.has(url)) {
+          const audio = new Audio(url)
+          audio.preload = 'auto'
+          audio.volume = 0.8
+          this.audioElements.set(url, audio)
+        }
+      } catch {}
+    })
+
+    // Fetch ArrayBuffers for Web Audio API
     await Promise.all(
       soundUrls.map(async (url) => {
         try {
-          if (this.audioBuffers.has(url)) return
-          const res = await fetch(url)
-          if (!res.ok) return
-          const arrayBuffer = await res.arrayBuffer()
-          if (this.audioContext) {
-            const decoded = await this.audioContext.decodeAudioData(arrayBuffer)
-            this.audioBuffers.set(url, decoded)
+          if (!this.rawBuffers.has(url)) {
+            const res = await fetch(url)
+            if (res.ok) {
+              const arrayBuffer = await res.arrayBuffer()
+              this.rawBuffers.set(url, arrayBuffer)
+            }
+          }
+
+          // If audioContext is available, decode now
+          if (this.rawBuffers.has(url) && !this.audioBuffers.has(url)) {
+            this.initContext()
+            if (this.audioContext) {
+              const raw = this.rawBuffers.get(url)!
+              // Clone arrayBuffer because decodeAudioData detaches it
+              const copy = raw.slice(0)
+              try {
+                const decoded = await this.audioContext.decodeAudioData(copy)
+                this.audioBuffers.set(url, decoded)
+              } catch {
+                // If decode failed because suspended, we still have rawBuffers to decode on first user gesture
+              }
+            }
           }
         } catch (err) {
           console.warn(`Could not preload sound ${url}:`, err)
@@ -70,38 +106,86 @@ class SoundManager {
   }
 
   /**
-   * Starts playing the sound when a stroke begins.
-   * Plays cleanly once; if the stroke lasts longer than the sound duration, loops seamlessly.
+   * Play a one-shot sound (e.g. on color selection or highlight placement)
    */
-  public startDrawingSound(
+  public playOneShot(
     tool: 'highlighter' | 'pen',
-    highlighterColor: HighlighterColor = 'yellow'
+    highlighterColor: HighlighterColor = 'yellow',
+    volume: number = 0.8
   ) {
     if (this.isMuted || typeof window === 'undefined') return
-    if (this.isPlaying) return // already playing for current stroke
-
     this.initContext()
-    if (!this.audioContext) return
 
     const soundUrl =
       tool === 'highlighter'
         ? HIGHLIGHTER_SOUND_MAP[highlighterColor]?.sound || HIGHLIGHTER_SOUND_MAP.yellow.sound
         : PEN_SOUND
 
-    // Stop any previous active sound immediately before starting fresh
-    this.stopDrawingSound(false)
-
     const buffer = this.audioBuffers.get(soundUrl)
-    if (buffer) {
+    if (buffer && this.audioContext) {
       try {
+        if (this.audioContext.state === 'suspended') {
+          this.audioContext.resume().catch(() => {})
+        }
         const source = this.audioContext.createBufferSource()
         source.buffer = buffer
-        // Repeat sound if user draws longer than audio duration
+        source.loop = false
+        const gainNode = this.audioContext.createGain()
+        gainNode.gain.setValueAtTime(volume, this.audioContext.currentTime)
+        source.connect(gainNode)
+        gainNode.connect(this.audioContext.destination)
+        source.start(0)
+        return
+      } catch {}
+    }
+
+    // Fallback: Audio element
+    const fallback = this.audioElements.get(soundUrl)
+    if (fallback) {
+      try {
+        const clone = fallback.cloneNode() as HTMLAudioElement
+        clone.volume = volume
+        clone.play().catch(() => {})
+      } catch {}
+    }
+  }
+
+  /**
+   * Starts playing the sound when a stroke begins.
+   * Loops seamlessly until stopDrawingSound is called.
+   */
+  public startDrawingSound(
+    tool: 'highlighter' | 'pen',
+    highlighterColor: HighlighterColor = 'yellow'
+  ) {
+    if (this.isMuted || typeof window === 'undefined') return
+    if (this.isPlaying) return
+
+    this.initContext()
+
+    const soundUrl =
+      tool === 'highlighter'
+        ? HIGHLIGHTER_SOUND_MAP[highlighterColor]?.sound || HIGHLIGHTER_SOUND_MAP.yellow.sound
+        : PEN_SOUND
+
+    this.stopDrawingSound(false)
+    this.strokeStartTime = Date.now()
+
+    // Try Web Audio API first
+    const buffer = this.audioBuffers.get(soundUrl)
+    if (buffer && this.audioContext) {
+      try {
+        if (this.audioContext.state === 'suspended') {
+          this.audioContext.resume().catch(() => {})
+        }
+
+        const source = this.audioContext.createBufferSource()
+        source.buffer = buffer
         source.loop = true
-        source.playbackRate.value = 1.0 // Pure, clean original audio
+        source.playbackRate.value = 1.0
 
         const gainNode = this.audioContext.createGain()
-        gainNode.gain.setValueAtTime(0.7, this.audioContext.currentTime)
+        gainNode.gain.setValueAtTime(0.8, this.audioContext.currentTime)
 
         source.connect(gainNode)
         gainNode.connect(this.audioContext.destination)
@@ -111,69 +195,94 @@ class SoundManager {
         this.currentSource = source
         this.currentGainNode = gainNode
         this.isPlaying = true
+        return
       } catch (err) {
-        console.warn('Error starting drawing sound:', err)
-      }
-    } else {
-      // Fallback to HTMLAudioElement if buffer is not yet decoded
-      try {
-        if (this.fallbackAudio) {
-          this.fallbackAudio.pause()
-          this.fallbackAudio.currentTime = 0
-        }
-        const audio = new Audio(soundUrl)
-        audio.volume = 0.7
-        audio.loop = true
-        audio.play().catch(() => {})
-        this.fallbackAudio = audio
-        this.isPlaying = true
-      } catch {
-        // Ignore playback error
+        console.warn('Web Audio error, falling back to HTMLAudioElement:', err)
       }
     }
+
+    // If buffer was not ready but rawBuffer exists, try decoding in-flight
+    if (this.rawBuffers.has(soundUrl) && this.audioContext && !this.audioBuffers.has(soundUrl)) {
+      try {
+        const raw = this.rawBuffers.get(soundUrl)!
+        this.audioContext
+          .decodeAudioData(raw.slice(0))
+          .then((decoded) => {
+            this.audioBuffers.set(soundUrl, decoded)
+          })
+          .catch(() => {})
+      } catch {}
+    }
+
+    // Instant HTML5 Audio fallback
+    try {
+      if (this.fallbackAudio) {
+        this.fallbackAudio.pause()
+        this.fallbackAudio.currentTime = 0
+        this.fallbackAudio = null
+      }
+
+      const preloaded = this.audioElements.get(soundUrl)
+      const audio = preloaded ? (preloaded.cloneNode() as HTMLAudioElement) : new Audio(soundUrl)
+      audio.volume = 0.8
+      audio.loop = true
+      audio.play().catch(() => {})
+      this.fallbackAudio = audio
+      this.isPlaying = true
+    } catch {}
   }
 
   /**
    * Stops the sound when the stroke ends (pointer up/cancel/leave).
+   * Ensures at least 180ms minimum duration so quick taps produce a satisfying sound.
    */
   public stopDrawingSound(fadeOut: boolean = true) {
     if (!this.isPlaying) return
     this.isPlaying = false
 
-    // Stop fallback audio if active
-    if (this.fallbackAudio) {
+    const elapsed = Date.now() - this.strokeStartTime
+    const minDuration = 180 // At least 180ms to be clearly audible
+    const remainingTime = Math.max(0, minDuration - elapsed)
+
+    const doStop = () => {
+      // Stop fallback audio if active
+      if (this.fallbackAudio) {
+        try {
+          this.fallbackAudio.pause()
+          this.fallbackAudio.currentTime = 0
+          this.fallbackAudio = null
+        } catch {}
+      }
+
+      const source = this.currentSource
+      const gainNode = this.currentGainNode
+      this.currentSource = null
+      this.currentGainNode = null
+
+      if (!source || !this.audioContext) return
+
       try {
-        this.fallbackAudio.pause()
-        this.fallbackAudio.currentTime = 0
-        this.fallbackAudio = null
+        if (fadeOut && gainNode && this.audioContext.state === 'running') {
+          const now = this.audioContext.currentTime
+          gainNode.gain.setValueAtTime(gainNode.gain.value, now)
+          gainNode.gain.linearRampToValueAtTime(0.001, now + 0.05)
+          setTimeout(() => {
+            try {
+              source.stop()
+              source.disconnect()
+            } catch {}
+          }, 60)
+        } else {
+          source.stop()
+          source.disconnect()
+        }
       } catch {}
     }
 
-    const source = this.currentSource
-    const gainNode = this.currentGainNode
-    this.currentSource = null
-    this.currentGainNode = null
-
-    if (!source || !this.audioContext) return
-
-    try {
-      if (fadeOut && gainNode) {
-        // Fast 40ms fade-out to prevent speaker pop
-        const now = this.audioContext.currentTime
-        gainNode.gain.setValueAtTime(gainNode.gain.value, now)
-        gainNode.gain.linearRampToValueAtTime(0.001, now + 0.04)
-        setTimeout(() => {
-          try {
-            source.stop()
-            source.disconnect()
-          } catch {}
-        }, 50)
-      } else {
-        source.stop()
-        source.disconnect()
-      }
-    } catch {
-      // Ignore if already stopped
+    if (remainingTime > 0 && fadeOut) {
+      setTimeout(doStop, remainingTime)
+    } else {
+      doStop()
     }
   }
 }

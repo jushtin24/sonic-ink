@@ -12,6 +12,7 @@ import {
   TextAnnotation,
   ToolType,
   HighlighterColor,
+  HighlighterMode,
   HIGHLIGHTER_SOUND_MAP,
   Point,
 } from '@/src/types/highlight'
@@ -33,6 +34,13 @@ import {
   DialogTitle,
 } from '@/src/components/ui/dialog'
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/src/components/ui/dropdown-menu'
+import {
   ChevronLeft,
   Save,
   Download,
@@ -41,6 +49,11 @@ import {
   Loader2,
   AlertCircle,
   Pencil,
+  MoreVertical,
+  Maximize2,
+  FileText,
+  ScrollText,
+  RotateCcw,
 } from 'lucide-react'
 
 // Set up local worker
@@ -153,12 +166,13 @@ interface PdfPageViewProps {
   pageAnnotations: PageAnnotations
   currentTool: ToolType
   highlighterColor: HighlighterColor
+  highlighterMode: HighlighterMode
   isContinuous: boolean
   onPointerDown: (e: React.PointerEvent<HTMLCanvasElement>, pageNumber: number) => void
   onPointerMove: (e: React.PointerEvent<HTMLCanvasElement>, pageNumber: number) => void
   onPointerUp: (e?: React.PointerEvent<HTMLCanvasElement>) => void
   onCanvasClick: (e: React.MouseEvent<HTMLCanvasElement>, pageNumber: number) => void
-  onEditText: (pageNumber: number, textId: string, currentText: string) => void
+  onEditText: (pageNumber: number, textId: string, currentText: string, currentItem?: TextAnnotation) => void
   onDeleteText: (pageNumber: number, textId: string) => void
   onTextLayerPointerDown: () => void
   onVisible?: (pageNumber: number) => void
@@ -173,6 +187,7 @@ function PdfPageView({
   pageAnnotations,
   currentTool,
   highlighterColor,
+  highlighterMode,
   isContinuous,
   onPointerDown,
   onPointerMove,
@@ -188,6 +203,10 @@ function PdfPageView({
   const pdfCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const annotCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const textLayerRef = useRef<HTMLDivElement | null>(null)
+  const highlighterColorRef = useRef(highlighterColor)
+  useEffect(() => {
+    highlighterColorRef.current = highlighterColor
+  }, [highlighterColor])
 
   // IntersectionObserver to report visibility in continuous scroll mode
   useEffect(() => {
@@ -273,7 +292,7 @@ function PdfPageView({
           textContainer.style.setProperty('--scale-round-y', '1px')
           textContainer.style.setProperty(
             '--selection-color',
-            `${HIGHLIGHTER_SOUND_MAP[highlighterColor].hex}66`
+            `${HIGHLIGHTER_SOUND_MAP[highlighterColorRef.current].hex}66`
           )
           textContainer.style.color = 'transparent'
           textContainer.style.webkitTextFillColor = 'transparent'
@@ -316,6 +335,10 @@ function PdfPageView({
     }
   }, [pdfDoc, pageNumber, zoom, redrawAnnotations])
 
+  // Determine pointer interactions based on active tool and mode
+  const isHighlighterTextMode = currentTool === 'highlighter' && highlighterMode === 'text'
+  const isPanMode = currentTool === 'select'
+
   return (
     <div
       ref={pageContainerRef}
@@ -325,7 +348,7 @@ function PdfPageView({
     >
       <div className="relative shadow-2xl rounded-sm bg-white overflow-hidden transition-all shrink-0">
         {/* Base PDF Canvas */}
-        <canvas ref={pdfCanvasRef} className="block" />
+        <canvas ref={pdfCanvasRef} className="block select-none pointer-events-none" />
 
         {/* PDF.js Text Layer for text recognition & selection */}
         <div
@@ -334,10 +357,11 @@ function PdfPageView({
           style={{
             color: 'transparent',
             WebkitTextFillColor: 'transparent',
-            pointerEvents: currentTool === 'highlighter' ? 'auto' : 'none',
-            cursor: currentTool === 'highlighter' ? 'text' : 'default',
+            pointerEvents: isHighlighterTextMode ? 'auto' : 'none',
+            cursor: isHighlighterTextMode ? 'text' : 'default',
           }}
           onPointerDown={onTextLayerPointerDown}
+          onMouseDown={onTextLayerPointerDown}
         />
 
         {/* Interactive Annotation Canvas */}
@@ -346,9 +370,11 @@ function PdfPageView({
           data-page-number={pageNumber}
           className="absolute inset-0 z-20 touch-none"
           style={{
-            pointerEvents: currentTool === 'highlighter' ? 'none' : 'auto',
+            pointerEvents: isHighlighterTextMode || isPanMode ? 'none' : 'auto',
             cursor:
               currentTool === 'pen'
+                ? 'crosshair'
+                : currentTool === 'highlighter'
                 ? 'crosshair'
                 : currentTool === 'text'
                 ? 'text'
@@ -368,14 +394,17 @@ function PdfPageView({
           {(pageAnnotations?.texts || []).map((item) => (
             <div
               key={item.id}
-              className="absolute pointer-events-auto group/item flex items-center gap-1 rounded bg-background/80 px-1.5 py-0.5 shadow-xs border border-border/40 backdrop-blur-xs transition-shadow hover:ring-1 hover:ring-primary"
+              className="absolute pointer-events-auto group/item flex items-center gap-1 rounded bg-background/85 px-1.5 py-0.5 shadow-xs border border-border/40 backdrop-blur-xs transition-shadow hover:ring-1 hover:ring-primary cursor-pointer active:scale-95 select-none"
               style={{
                 left: `${item.x * zoom}px`,
                 top: `${item.y * zoom}px`,
                 fontSize: `${item.fontSize * zoom}px`,
                 color: item.color,
               }}
-              onDoubleClick={() => onEditText(pageNumber, item.id, item.text)}
+              onClick={(e) => {
+                e.stopPropagation()
+                onEditText(pageNumber, item.id, item.text, item)
+              }}
             >
               <span className="font-medium whitespace-pre-wrap">{item.text}</span>
               <button
@@ -384,7 +413,7 @@ function PdfPageView({
                   e.stopPropagation()
                   onDeleteText(pageNumber, item.id)
                 }}
-                className="opacity-0 group-hover/item:opacity-100 rounded hover:bg-destructive/10 p-0.5 text-destructive ml-1"
+                className="opacity-0 group-hover/item:opacity-100 rounded hover:bg-destructive/10 p-0.5 text-destructive ml-1 sm:block hidden"
                 title="Delete note"
               >
                 <Trash2 className="size-3 text-destructive" />
@@ -401,6 +430,16 @@ function PdfPageView({
       )}
     </div>
   )
+}
+
+interface TextNoteModalState {
+  pageNumber: number
+  textId: string | null
+  text: string
+  x: number
+  y: number
+  color: string
+  fontSize: number
 }
 
 interface PdfAnnotatorProps {
@@ -423,9 +462,10 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
   const [zoom, setZoom] = useState<number>(1.2)
   const [viewMode, setViewMode] = useState<'single' | 'continuous'>('continuous')
 
-  // Tool states
+  // Tool states (defaults to highlighter, mode: text)
   const [currentTool, setCurrentTool] = useState<ToolType>('highlighter')
   const [highlighterColor, setHighlighterColor] = useState<HighlighterColor>('yellow')
+  const [highlighterMode, setHighlighterMode] = useState<HighlighterMode>('text')
   const [penColor, setPenColor] = useState<string>('#000000')
   const [penWidth, setPenWidth] = useState<number>(3)
   const [textSize, setTextSize] = useState<number>(18)
@@ -444,14 +484,23 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
   const [history, setHistory] = useState<PageAnnotations[][]>([])
   const [historyIndex, setHistoryIndex] = useState<number>(-1)
 
+  // Text Note Dialog state (replaces window.prompt)
+  const [noteModal, setNoteModal] = useState<TextNoteModalState | null>(null)
+
   // In-flight drawing stroke and text selection
   const isDrawingRef = useRef<boolean>(false)
   const activeDrawingPageRef = useRef<number | null>(null)
   const currentStrokeRef = useRef<DrawingStroke | null>(null)
   const isSelectingHighlightRef = useRef<boolean>(false)
 
-  // Scroll container viewport element
+  // Scroll container viewport element and pages wrapper ref for smooth pinch-to-zoom
   const containerRef = useRef<HTMLDivElement | null>(null)
+  const pagesWrapperRef = useRef<HTMLDivElement | null>(null)
+
+  // Pinch-to-zoom gesture refs
+  const isPinchingRef = useRef<boolean>(false)
+  const pinchStartDistRef = useRef<number>(0)
+  const pinchStartZoomRef = useRef<number>(1.2)
 
   // Status and Modals
   const [isSaving, startSaveTransition] = useTransition()
@@ -472,6 +521,7 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
   // Stop any active drawing sound when tool changes
   useEffect(() => {
     soundManager.stopDrawingSound(false)
+    soundManager.unlockAudio()
   }, [currentTool])
 
   // Handle browser beforeunload warning when isDirty
@@ -485,6 +535,69 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
     window.addEventListener('beforeunload', handleBeforeUnload)
     return () => window.removeEventListener('beforeunload', handleBeforeUnload)
   }, [isDirty])
+
+  // Pinch-to-Zoom Gesture Handler on the PDF container
+  useEffect(() => {
+    const container = containerRef.current
+    if (!container) return
+
+    const handleTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 2) {
+        isPinchingRef.current = true
+        const t1 = e.touches[0]
+        const t2 = e.touches[1]
+        pinchStartDistRef.current = Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY)
+        pinchStartZoomRef.current = zoom
+      }
+    }
+
+    const handleTouchMove = (e: TouchEvent) => {
+      if (isPinchingRef.current && e.touches.length === 2) {
+        e.preventDefault() // Block browser default whole-page viewport scaling
+        const t1 = e.touches[0]
+        const t2 = e.touches[1]
+        const currentDist = Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY)
+        if (pinchStartDistRef.current > 0 && pagesWrapperRef.current) {
+          const scale = currentDist / pinchStartDistRef.current
+          pagesWrapperRef.current.style.transform = `scale(${scale})`
+          pagesWrapperRef.current.style.transformOrigin = 'center 20%'
+        }
+      }
+    }
+
+    const handleTouchEnd = (e: TouchEvent) => {
+      if (isPinchingRef.current && e.touches.length < 2) {
+        isPinchingRef.current = false
+        if (pagesWrapperRef.current) {
+          const transform = pagesWrapperRef.current.style.transform
+          pagesWrapperRef.current.style.transform = 'none'
+          const match = transform.match(/scale\(([^)]+)\)/)
+          if (match && match[1]) {
+            const scaleFactor = parseFloat(match[1])
+            if (!isNaN(scaleFactor) && scaleFactor > 0.2 && scaleFactor < 5.0) {
+              const targetZoom = Math.min(
+                3.0,
+                Math.max(0.5, Math.round(pinchStartZoomRef.current * scaleFactor * 100) / 100)
+              )
+              setZoom(targetZoom)
+            }
+          }
+        }
+      }
+    }
+
+    container.addEventListener('touchstart', handleTouchStart, { passive: true })
+    container.addEventListener('touchmove', handleTouchMove, { passive: false })
+    container.addEventListener('touchend', handleTouchEnd, { passive: true })
+    container.addEventListener('touchcancel', handleTouchEnd, { passive: true })
+
+    return () => {
+      container.removeEventListener('touchstart', handleTouchStart)
+      container.removeEventListener('touchmove', handleTouchMove)
+      container.removeEventListener('touchend', handleTouchEnd)
+      container.removeEventListener('touchcancel', handleTouchEnd)
+    }
+  }, [zoom])
 
   const [loadedUrl, setLoadedUrl] = useState(signedUrl)
   if (loadedUrl !== signedUrl) {
@@ -581,7 +694,8 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
 
   // Pointer down on text layer (starts audio & selection mode)
   const handleTextLayerPointerDown = () => {
-    if (currentTool !== 'highlighter') return
+    if (currentTool !== 'highlighter' || highlighterMode !== 'text') return
+    soundManager.unlockAudio()
     isSelectingHighlightRef.current = true
     soundManager.startDrawingSound('highlighter', highlighterColor)
   }
@@ -593,7 +707,7 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
       isSelectingHighlightRef.current = false
       soundManager.stopDrawingSound()
 
-      if (currentTool !== 'highlighter') return
+      if (currentTool !== 'highlighter' || highlighterMode !== 'text') return
 
       const selection = window.getSelection()
       if (!selection || selection.isCollapsed || selection.rangeCount === 0) {
@@ -679,6 +793,7 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
         : [...annotations, updatedPage]
 
       updateAnnotationsState(nextAnnotations)
+      soundManager.playOneShot('highlighter', highlighterColor)
       selection.removeAllRanges()
     }
 
@@ -688,6 +803,7 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
     }
   }, [
     currentTool,
+    highlighterMode,
     highlighterColor,
     zoom,
     currentPage,
@@ -712,11 +828,44 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
     e: React.PointerEvent<HTMLCanvasElement>,
     pageNumber: number
   ) => {
+    // If multi-touch gesture active (e.g. 2-finger pan/pinch), ignore drawing
+    if (e.pointerType === 'touch' && !e.isPrimary) {
+      return
+    }
+
+    // Unlock Web Audio context on user gesture
+    soundManager.unlockAudio()
+
     if (currentTool === 'eraser') {
       handleEraseAt(e, pageNumber)
       return
     }
 
+    // Freehand Highlighter mode
+    if (currentTool === 'highlighter' && highlighterMode === 'freehand') {
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId)
+      } catch {}
+
+      activeDrawingPageRef.current = pageNumber
+      isDrawingRef.current = true
+      const canvas = e.currentTarget
+      const pt = getCanvasCoords(e, canvas)
+
+      currentStrokeRef.current = {
+        id: crypto.randomUUID(),
+        type: 'highlighter',
+        color: HIGHLIGHTER_SOUND_MAP[highlighterColor].hex,
+        width: 22,
+        opacity: 0.45,
+        points: [pt],
+      }
+
+      soundManager.startDrawingSound('highlighter', highlighterColor)
+      return
+    }
+
+    // Freehand Pen Tool
     if (currentTool !== 'pen') {
       return
     }
@@ -774,12 +923,21 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
     if (!ctx) return
 
     ctx.save()
-    ctx.globalCompositeOperation = 'source-over'
-    ctx.strokeStyle = stroke.color
-    ctx.globalAlpha = stroke.opacity || 1
-    ctx.lineWidth = stroke.width * zoom
-    ctx.lineCap = 'round'
-    ctx.lineJoin = 'round'
+    if (stroke.type === 'highlighter') {
+      ctx.globalCompositeOperation = 'multiply'
+      ctx.strokeStyle = stroke.color
+      ctx.globalAlpha = stroke.opacity || 0.45
+      ctx.lineWidth = stroke.width * zoom
+      ctx.lineCap = 'round'
+      ctx.lineJoin = 'round'
+    } else {
+      ctx.globalCompositeOperation = 'source-over'
+      ctx.strokeStyle = stroke.color
+      ctx.globalAlpha = stroke.opacity || 1
+      ctx.lineWidth = stroke.width * zoom
+      ctx.lineCap = 'round'
+      ctx.lineJoin = 'round'
+    }
 
     ctx.beginPath()
     ctx.moveTo(lastPt.x * zoom, lastPt.y * zoom)
@@ -872,7 +1030,7 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
     }
   }
 
-  // Text insertion on click when text tool is active
+  // Text insertion on click when text tool is active (opens mobile-friendly dialog)
   const handleCanvasClick = (
     e: React.MouseEvent<HTMLCanvasElement>,
     pageNumber: number
@@ -884,50 +1042,33 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
     const x = (e.clientX - rect.left) / zoom
     const y = (e.clientY - rect.top) / zoom
 
-    const defaultText = prompt('Enter your note text:')
-    if (!defaultText || !defaultText.trim()) return
-
-    const newText: TextAnnotation = {
-      id: crypto.randomUUID(),
+    setNoteModal({
+      pageNumber,
+      textId: null,
+      text: '',
       x,
       y,
-      text: defaultText.trim(),
       color: textColor,
       fontSize: textSize,
-    }
-
-    const pageData = getPageAnnotations(pageNumber)
-    const updatedPage: PageAnnotations = {
-      ...pageData,
-      texts: [...pageData.texts, newText],
-    }
-
-    const nextAnnotations = annotations.some((p) => p.pageNumber === pageNumber)
-      ? annotations.map((p) => (p.pageNumber === pageNumber ? updatedPage : p))
-      : [...annotations, updatedPage]
-
-    updateAnnotationsState(nextAnnotations)
+    })
   }
 
-  // Text edit / delete
-  const handleEditText = (pageNumber: number, textId: string, currentVal: string) => {
-    const updated = prompt('Edit note text:', currentVal)
-    if (updated === null) return
-
-    const pageData = getPageAnnotations(pageNumber)
-    let updatedTexts: TextAnnotation[] = []
-    if (updated.trim() === '') {
-      updatedTexts = pageData.texts.filter((t) => t.id !== textId)
-    } else {
-      updatedTexts = pageData.texts.map((t) =>
-        t.id === textId ? { ...t, text: updated.trim() } : t
-      )
-    }
-
-    const nextAnnotations = annotations.map((p) =>
-      p.pageNumber === pageNumber ? { ...p, texts: updatedTexts } : p
-    )
-    updateAnnotationsState(nextAnnotations)
+  // Open note dialog for editing
+  const handleEditText = (
+    pageNumber: number,
+    textId: string,
+    currentVal: string,
+    currentItem?: TextAnnotation
+  ) => {
+    setNoteModal({
+      pageNumber,
+      textId,
+      text: currentVal,
+      x: currentItem?.x ?? 0,
+      y: currentItem?.y ?? 0,
+      color: currentItem?.color ?? textColor,
+      fontSize: currentItem?.fontSize ?? textSize,
+    })
   }
 
   const handleDeleteText = (pageNumber: number, textId: string) => {
@@ -999,7 +1140,7 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
     })
   }
 
-  // Download PDF with baked highlights and markings
+  // Download PDF with baked highlights and markings (supports Web Share API on mobile)
   const handleDownload = async () => {
     if (!pdfDoc) return
     setIsDownloading(true)
@@ -1100,14 +1241,38 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
         })
       }
 
-      // 4. Save and trigger browser download
+      // 4. Save modified bytes
       const modifiedPdfBytes = await pdfLibDoc.save()
+      const cleanTitle = doc.title.replace(/[^\w\s-]/g, '').trim() || 'document'
+      const filename = `${cleanTitle}-highlighted.pdf`
+      const pdfFile = new File([new Uint8Array(modifiedPdfBytes)], filename, { type: 'application/pdf' })
+
+      // Check for Web Share API support on mobile (native share sheet)
+      if (
+        typeof navigator !== 'undefined' &&
+        navigator.canShare &&
+        navigator.canShare({ files: [pdfFile] })
+      ) {
+        try {
+          await navigator.share({
+            files: [pdfFile],
+            title: doc.title,
+          })
+          return
+        } catch (shareErr: unknown) {
+          if ((shareErr as Error)?.name === 'AbortError') {
+            return // User cancelled the share sheet
+          }
+        }
+      }
+
+      // Fallback standard browser download
       const blob = new Blob([new Uint8Array(modifiedPdfBytes)], { type: 'application/pdf' })
       const blobUrl = URL.createObjectURL(blob)
 
       const a = window.document.createElement('a')
       a.href = blobUrl
-      a.download = `${doc.title.replace(/[^\w\s-]/g, '')}-highlighted.pdf`
+      a.download = filename
       window.document.body.appendChild(a)
       a.click()
       window.document.body.removeChild(a)
@@ -1127,6 +1292,13 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
     soundManager.setMuted(nextMuted)
   }
 
+  // Handle color change with instant preview sound
+  const handleHighlighterColorChange = (color: HighlighterColor) => {
+    setHighlighterColor(color)
+    soundManager.unlockAudio()
+    soundManager.playOneShot('highlighter', color)
+  }
+
   // Zoom Fit to Width
   const handleZoomFitWidth = useCallback(async () => {
     if (!containerRef.current || !pdfDoc) return
@@ -1139,8 +1311,8 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
       const container = containerRef.current
       const style = window.getComputedStyle(container)
       const paddingX =
-        (parseFloat(style.paddingLeft) || 32) + (parseFloat(style.paddingRight) || 32)
-      const availableWidth = container.clientWidth - paddingX - 16
+        (parseFloat(style.paddingLeft) || 16) + (parseFloat(style.paddingRight) || 16)
+      const availableWidth = container.clientWidth - paddingX - 8
 
       if (availableWidth > 0) {
         const targetZoom = Math.min(3.0, Math.max(0.5, availableWidth / unscaledWidth))
@@ -1161,22 +1333,22 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
   }
 
   return (
-    <div className="flex flex-col h-[calc(100dvh-6.5rem)] md:h-[calc(100dvh-7.5rem)] w-full max-w-full min-w-0 gap-2.5 overflow-hidden">
+    <div className="flex flex-col h-[calc(100dvh-5.5rem)] md:h-[calc(100dvh-7.5rem)] w-full max-w-full min-w-0 gap-2 overflow-hidden">
       {/* Top Header Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-2 shrink-0">
+      <div className="flex items-center justify-between gap-2 border-b pb-2 shrink-0">
         {/* Back and Title */}
-        <div className="flex items-center gap-3 min-w-0">
+        <div className="flex items-center gap-2 min-w-0">
           <Button
             variant="ghost"
             size="sm"
             onClick={handleBack}
-            className="gap-1.5 shrink-0"
+            className="gap-1 shrink-0 px-2 sm:px-3"
           >
             <ChevronLeft className="size-4" />
-            <span className="hidden sm:inline">Back to Highlights</span>
+            <span className="hidden sm:inline">Back</span>
           </Button>
 
-          <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-center gap-1.5 min-w-0">
             {isEditingTitle ? (
               <div className="flex items-center gap-1.5">
                 <Input
@@ -1189,7 +1361,7 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
                       setIsEditingTitle(false)
                     }
                   }}
-                  className="h-8 text-base font-semibold w-64"
+                  className="h-8 text-sm sm:text-base font-semibold w-40 sm:w-64"
                   autoFocus
                 />
                 <Button size="xs" onClick={handleRename}>
@@ -1197,15 +1369,15 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
                 </Button>
               </div>
             ) : (
-              <div className="flex items-center gap-1.5 group">
-                <h1 className="truncate text-lg font-bold tracking-tight max-w-[280px] sm:max-w-md">
+              <div className="flex items-center gap-1 group min-w-0">
+                <h1 className="truncate text-base sm:text-lg font-bold tracking-tight max-w-[120px] xs:max-w-[170px] sm:max-w-xs md:max-w-md">
                   {doc.title}
                 </h1>
                 <Button
                   variant="ghost"
                   size="icon-xs"
                   onClick={() => setIsEditingTitle(true)}
-                  className="opacity-60 hover:opacity-100"
+                  className="opacity-60 hover:opacity-100 shrink-0"
                   title="Rename document"
                 >
                   <Pencil className="size-3.5" />
@@ -1215,73 +1387,133 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
 
             {/* Unsaved Changes Indicator */}
             {isDirty && (
-              <span className="flex items-center gap-1 rounded-full bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-600 dark:text-amber-400">
+              <span className="flex items-center gap-1 rounded-full bg-amber-500/10 px-1.5 sm:px-2 py-0.5 text-[10px] sm:text-[11px] font-medium text-amber-600 dark:text-amber-400 shrink-0">
                 <span className="size-1.5 rounded-full bg-amber-500 animate-pulse" />
-                Unsaved
+                <span className="hidden xs:inline">Unsaved</span>
               </span>
             )}
           </div>
         </div>
 
-        {/* Action Buttons: Save, Download, Delete */}
-        <div className="flex items-center gap-2">
+        {/* Action Buttons: Save, Download, More (Mobile) / Delete */}
+        <div className="flex items-center gap-1.5">
           {/* Save Button */}
           <Button
             variant={isDirty ? 'default' : 'outline'}
             size="sm"
             onClick={handleSave}
             disabled={isSaving || !isDirty}
-            className="gap-1.5"
+            className="gap-1.5 h-8 text-xs sm:text-sm"
           >
             {isSaving ? (
-              <Loader2 className="size-4 animate-spin" />
+              <Loader2 className="size-3.5 animate-spin" />
             ) : saveSuccess ? (
-              <Check className="size-4 text-green-500" />
+              <Check className="size-3.5 text-green-500" />
             ) : (
-              <Save className="size-4" />
+              <Save className="size-3.5" />
             )}
             <span>{isSaving ? 'Saving...' : saveSuccess ? 'Saved!' : 'Save'}</span>
           </Button>
 
-          {/* Download Button */}
+          {/* Desktop Download Button */}
           <Button
             variant="outline"
             size="sm"
             onClick={handleDownload}
             disabled={isDownloading || pdfLoading}
-            className="gap-1.5"
+            className="hidden md:flex gap-1.5 h-8"
             title="Download PDF with highlights and drawings"
           >
             {isDownloading ? (
-              <Loader2 className="size-4 animate-spin" />
+              <Loader2 className="size-3.5 animate-spin" />
             ) : (
-              <Download className="size-4" />
+              <Download className="size-3.5" />
             )}
-            <span className="hidden sm:inline">
-              {isDownloading ? 'Baking PDF...' : 'Download PDF'}
-            </span>
+            <span>{isDownloading ? 'Baking...' : 'Download PDF'}</span>
           </Button>
 
-          {/* Delete Button */}
+          {/* Desktop Delete Button */}
           <Button
             variant="ghost"
             size="icon-sm"
             onClick={() => setDeleteConfirmOpen(true)}
             title="Delete PDF"
-            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+            className="hidden md:flex text-destructive hover:bg-destructive/10 hover:text-destructive size-8"
           >
             <Trash2 className="size-4 text-destructive" />
           </Button>
+
+          {/* Mobile Overflow Menu */}
+          <div className="flex md:hidden">
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button variant="ghost" size="icon-sm" className="size-8" />
+                }
+              >
+                <MoreVertical className="size-4" />
+                <span className="sr-only">More options</span>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-48">
+                <DropdownMenuItem
+                  onClick={handleDownload}
+                  disabled={isDownloading || pdfLoading}
+                >
+                  <Download className="size-4 mr-2" />
+                  <span>Download / Share</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={handleZoomFitWidth}>
+                  <Maximize2 className="size-4 mr-2" />
+                  <span>Fit to Width</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={() =>
+                    setViewMode(viewMode === 'continuous' ? 'single' : 'continuous')
+                  }
+                >
+                  {viewMode === 'continuous' ? (
+                    <>
+                      <FileText className="size-4 mr-2" />
+                      <span>Single Page View</span>
+                    </>
+                  ) : (
+                    <>
+                      <ScrollText className="size-4 mr-2" />
+                      <span>Continuous View</span>
+                    </>
+                  )}
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setIsEditingTitle(true)}>
+                  <Pencil className="size-4 mr-2" />
+                  <span>Rename</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={handleClearPage}>
+                  <RotateCcw className="size-4 mr-2" />
+                  <span>Clear Page Markings</span>
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onClick={() => setDeleteConfirmOpen(true)}
+                  variant="destructive"
+                >
+                  <Trash2 className="size-4 mr-2 text-destructive" />
+                  <span>Delete Document</span>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
         </div>
       </div>
 
-      {/* Floating Sticky Toolbar */}
-      <div className="sticky top-0 z-20 w-full max-w-full min-w-0 shrink-0">
+      {/* Floating Toolbar (Desktop: Top sticky; Mobile: Floating Bottom dock) */}
+      <div className="z-20 w-full max-w-full min-w-0 shrink-0">
         <AnnotatorToolbar
           currentTool={currentTool}
           onToolChange={setCurrentTool}
           highlighterColor={highlighterColor}
-          onHighlighterColorChange={setHighlighterColor}
+          onHighlighterColorChange={handleHighlighterColorChange}
+          highlighterMode={highlighterMode}
+          onHighlighterModeChange={setHighlighterMode}
           penColor={penColor}
           onPenColorChange={setPenColor}
           penWidth={penWidth}
@@ -1308,10 +1540,10 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
         />
       </div>
 
-      {/* PDF Viewport Area with dedicated scrollbars & centered content */}
+      {/* PDF Viewport Area with dedicated scrollbars & centered content (extra bottom padding for mobile toolbar) */}
       <div
         ref={containerRef}
-        className="relative flex-1 min-h-0 w-full max-w-full min-w-0 overflow-auto rounded-xl border bg-muted/20 p-4 md:p-8 flex"
+        className="relative flex-1 min-h-0 w-full max-w-full min-w-0 overflow-auto rounded-xl border bg-muted/20 p-2 sm:p-4 pb-28 md:p-8 md:pb-8 flex touch-pan-x touch-pan-y"
       >
         {/* Scoped CSS for PDF Text Layer */}
         <style>{`
@@ -1366,19 +1598,49 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
         )}
 
         {!pdfLoading && !pdfError && pdfDoc && (
-          viewMode === 'continuous' ? (
-            <div className="m-auto flex flex-col items-center justify-start gap-8 py-4 shrink-0">
-              {Array.from({ length: numPages }, (_, i) => i + 1).map((pNum) => (
+          <div
+            ref={pagesWrapperRef}
+            className="m-auto flex flex-col items-center justify-start transition-transform origin-top shrink-0"
+          >
+            {viewMode === 'continuous' ? (
+              <div className="flex flex-col items-center justify-start gap-6 sm:gap-8 py-2 sm:py-4 shrink-0">
+                {Array.from({ length: numPages }, (_, i) => i + 1).map((pNum) => (
+                  <PdfPageView
+                    key={pNum}
+                    pageNumber={pNum}
+                    totalNumPages={numPages}
+                    pdfDoc={pdfDoc}
+                    zoom={zoom}
+                    pageAnnotations={getPageAnnotations(pNum)}
+                    currentTool={currentTool}
+                    highlighterColor={highlighterColor}
+                    highlighterMode={highlighterMode}
+                    isContinuous={true}
+                    onPointerDown={handlePointerDown}
+                    onPointerMove={handlePointerMove}
+                    onPointerUp={handlePointerUp}
+                    onCanvasClick={handleCanvasClick}
+                    onEditText={handleEditText}
+                    onDeleteText={handleDeleteText}
+                    onTextLayerPointerDown={handleTextLayerPointerDown}
+                    onVisible={handlePageVisible}
+                    scrollContainerRef={containerRef}
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className="flex flex-col items-center justify-center shrink-0 py-2 sm:py-4">
                 <PdfPageView
-                  key={pNum}
-                  pageNumber={pNum}
+                  key={currentPage}
+                  pageNumber={currentPage}
                   totalNumPages={numPages}
                   pdfDoc={pdfDoc}
                   zoom={zoom}
-                  pageAnnotations={getPageAnnotations(pNum)}
+                  pageAnnotations={getPageAnnotations(currentPage)}
                   currentTool={currentTool}
                   highlighterColor={highlighterColor}
-                  isContinuous={true}
+                  highlighterMode={highlighterMode}
+                  isContinuous={false}
                   onPointerDown={handlePointerDown}
                   onPointerMove={handlePointerMove}
                   onPointerUp={handlePointerUp}
@@ -1386,35 +1648,158 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
                   onEditText={handleEditText}
                   onDeleteText={handleDeleteText}
                   onTextLayerPointerDown={handleTextLayerPointerDown}
-                  onVisible={handlePageVisible}
-                  scrollContainerRef={containerRef}
                 />
-              ))}
-            </div>
-          ) : (
-            <div className="m-auto flex flex-col items-center justify-center shrink-0 py-4">
-              <PdfPageView
-                key={currentPage}
-                pageNumber={currentPage}
-                totalNumPages={numPages}
-                pdfDoc={pdfDoc}
-                zoom={zoom}
-                pageAnnotations={getPageAnnotations(currentPage)}
-                currentTool={currentTool}
-                highlighterColor={highlighterColor}
-                isContinuous={false}
-                onPointerDown={handlePointerDown}
-                onPointerMove={handlePointerMove}
-                onPointerUp={handlePointerUp}
-                onCanvasClick={handleCanvasClick}
-                onEditText={handleEditText}
-                onDeleteText={handleDeleteText}
-                onTextLayerPointerDown={handleTextLayerPointerDown}
-              />
-            </div>
-          )
+              </div>
+            )}
+          </div>
         )}
       </div>
+
+      {/* Mobile-Friendly Text Note Editor Modal */}
+      <Dialog
+        open={noteModal !== null}
+        onOpenChange={(open) => {
+          if (!open) setNoteModal(null)
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {noteModal?.textId ? 'Edit Note' : 'Add Note'}
+            </DialogTitle>
+            <DialogDescription>
+              Write your note and adjust text styling.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col gap-3 py-2">
+            <textarea
+              value={noteModal?.text ?? ''}
+              onChange={(e) =>
+                setNoteModal((prev) => (prev ? { ...prev, text: e.target.value } : null))
+              }
+              placeholder="Type your note here..."
+              rows={3}
+              className="w-full rounded-lg border bg-background p-2.5 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              autoFocus
+            />
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              {/* Font Size Selector */}
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs text-muted-foreground font-medium">Size:</span>
+                {[14, 18, 24].map((sz) => (
+                  <button
+                    key={sz}
+                    type="button"
+                    onClick={() =>
+                      setNoteModal((prev) => (prev ? { ...prev, fontSize: sz } : null))
+                    }
+                    className={`h-7 px-2.5 rounded text-xs font-semibold border ${
+                      noteModal?.fontSize === sz
+                        ? 'bg-primary text-primary-foreground shadow-xs'
+                        : 'bg-muted/40 text-muted-foreground'
+                    }`}
+                  >
+                    {sz}px
+                  </button>
+                ))}
+              </div>
+
+              {/* Color Selector */}
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs text-muted-foreground font-medium">Color:</span>
+                {['#000000', '#dc2626', '#2563eb', '#16a34a', '#9333ea'].map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    onClick={() =>
+                      setNoteModal((prev) => (prev ? { ...prev, color: c } : null))
+                    }
+                    className={`size-6 rounded-full border transition-transform active:scale-95 ${
+                      noteModal?.color === c ? 'ring-2 ring-primary ring-offset-1' : ''
+                    }`}
+                    style={{ backgroundColor: c }}
+                  />
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <DialogFooter className="flex-row items-center justify-between sm:justify-between gap-2">
+            {noteModal?.textId ? (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  if (noteModal?.pageNumber && noteModal?.textId) {
+                    handleDeleteText(noteModal.pageNumber, noteModal.textId)
+                  }
+                  setNoteModal(null)
+                }}
+                className="text-destructive hover:bg-destructive/10 border-destructive/30"
+              >
+                <Trash2 className="size-3.5 mr-1" /> Delete Note
+              </Button>
+            ) : (
+              <div />
+            )}
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setNoteModal(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => {
+                  if (!noteModal) return
+                  const { pageNumber, textId, text, x, y, color, fontSize } = noteModal
+                  if (!text.trim()) {
+                    if (textId) {
+                      handleDeleteText(pageNumber, textId)
+                    }
+                    setNoteModal(null)
+                    return
+                  }
+
+                  const pageData = getPageAnnotations(pageNumber)
+                  let updatedTexts: TextAnnotation[] = []
+
+                  if (textId) {
+                    updatedTexts = pageData.texts.map((t) =>
+                      t.id === textId ? { ...t, text: text.trim(), color, fontSize } : t
+                    )
+                  } else {
+                    const newText: TextAnnotation = {
+                      id: crypto.randomUUID(),
+                      x,
+                      y,
+                      text: text.trim(),
+                      color,
+                      fontSize,
+                    }
+                    updatedTexts = [...pageData.texts, newText]
+                  }
+
+                  const nextAnnotations = annotations.some((p) => p.pageNumber === pageNumber)
+                    ? annotations.map((p) =>
+                        p.pageNumber === pageNumber ? { ...p, texts: updatedTexts } : p
+                      )
+                    : [...annotations, { pageNumber, strokes: [], texts: updatedTexts }]
+
+                  updateAnnotationsState(nextAnnotations)
+                  setNoteModal(null)
+                }}
+                disabled={!noteModal?.text?.trim()}
+              >
+                Save
+              </Button>
+            </div>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Unsaved Changes Leave Confirmation Modal */}
       <Dialog open={unsavedLeaveOpen} onOpenChange={setUnsavedLeaveOpen}>
