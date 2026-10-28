@@ -22,7 +22,7 @@ export default async function DocumentHighlightPage({
   }
 
   return (
-    <div className="mx-auto w-full max-w-7xl min-w-0">
+    <div className="mx-auto w-full max-w-7xl min-w-0 h-full flex flex-col">
       <PdfAnnotator
         document={result.document}
         signedUrl={result.signedUrl}

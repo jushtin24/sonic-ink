@@ -95,6 +95,314 @@ function mergeLineRects(rects: Array<{ x: number; y: number; width: number; heig
   return merged
 }
 
+// Helper to draw strokes onto a canvas context
+function drawStrokesOnCanvas(
+  ctx: CanvasRenderingContext2D,
+  strokes: DrawingStroke[],
+  zoom: number
+) {
+  ctx.save()
+  strokes.forEach((stroke) => {
+    ctx.save()
+    if (stroke.rect) {
+      ctx.globalCompositeOperation = 'multiply'
+      ctx.fillStyle = stroke.color
+      ctx.globalAlpha = stroke.opacity || 0.45
+      ctx.fillRect(
+        stroke.rect.x * zoom,
+        stroke.rect.y * zoom,
+        stroke.rect.width * zoom,
+        stroke.rect.height * zoom
+      )
+    } else if (stroke.points && stroke.points.length >= 2) {
+      ctx.beginPath()
+      if (stroke.type === 'highlighter') {
+        ctx.globalCompositeOperation = 'multiply'
+        ctx.strokeStyle = stroke.color
+        ctx.globalAlpha = stroke.opacity || 0.45
+        ctx.lineWidth = stroke.width * zoom
+        ctx.lineCap = 'round'
+        ctx.lineJoin = 'round'
+      } else {
+        ctx.globalCompositeOperation = 'source-over'
+        ctx.strokeStyle = stroke.color
+        ctx.globalAlpha = stroke.opacity || 1
+        ctx.lineWidth = stroke.width * zoom
+        ctx.lineCap = 'round'
+        ctx.lineJoin = 'round'
+      }
+
+      const p0 = stroke.points[0]
+      ctx.moveTo(p0.x * zoom, p0.y * zoom)
+      for (let i = 1; i < stroke.points.length; i++) {
+        const p = stroke.points[i]
+        ctx.lineTo(p.x * zoom, p.y * zoom)
+      }
+      ctx.stroke()
+    }
+    ctx.restore()
+  })
+  ctx.restore()
+}
+
+interface PdfPageViewProps {
+  pageNumber: number
+  totalNumPages: number
+  pdfDoc: pdfjsLib.PDFDocumentProxy
+  zoom: number
+  pageAnnotations: PageAnnotations
+  currentTool: ToolType
+  highlighterColor: HighlighterColor
+  isContinuous: boolean
+  onPointerDown: (e: React.PointerEvent<HTMLCanvasElement>, pageNumber: number) => void
+  onPointerMove: (e: React.PointerEvent<HTMLCanvasElement>, pageNumber: number) => void
+  onPointerUp: (e?: React.PointerEvent<HTMLCanvasElement>) => void
+  onCanvasClick: (e: React.MouseEvent<HTMLCanvasElement>, pageNumber: number) => void
+  onEditText: (pageNumber: number, textId: string, currentText: string) => void
+  onDeleteText: (pageNumber: number, textId: string) => void
+  onTextLayerPointerDown: () => void
+  onVisible?: (pageNumber: number) => void
+  scrollContainerRef?: React.RefObject<HTMLDivElement | null>
+}
+
+function PdfPageView({
+  pageNumber,
+  totalNumPages,
+  pdfDoc,
+  zoom,
+  pageAnnotations,
+  currentTool,
+  highlighterColor,
+  isContinuous,
+  onPointerDown,
+  onPointerMove,
+  onPointerUp,
+  onCanvasClick,
+  onEditText,
+  onDeleteText,
+  onTextLayerPointerDown,
+  onVisible,
+  scrollContainerRef,
+}: PdfPageViewProps) {
+  const pageContainerRef = useRef<HTMLDivElement | null>(null)
+  const pdfCanvasRef = useRef<HTMLCanvasElement | null>(null)
+  const annotCanvasRef = useRef<HTMLCanvasElement | null>(null)
+  const textLayerRef = useRef<HTMLDivElement | null>(null)
+
+  // IntersectionObserver to report visibility in continuous scroll mode
+  useEffect(() => {
+    if (!isContinuous || !onVisible || !pageContainerRef.current) return
+    const el = pageContainerRef.current
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting && entry.intersectionRatio >= 0.2) {
+            onVisible(pageNumber)
+          }
+        })
+      },
+      {
+        root: scrollContainerRef?.current || null,
+        threshold: [0.1, 0.2, 0.5],
+      }
+    )
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [isContinuous, onVisible, pageNumber, scrollContainerRef])
+
+  // Redraw annotations on canvas whenever pageAnnotations or zoom changes
+  const redrawAnnotations = useCallback(() => {
+    const canvas = annotCanvasRef.current
+    if (!canvas) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
+    drawStrokesOnCanvas(ctx, pageAnnotations?.strokes || [], zoom)
+  }, [pageAnnotations?.strokes, zoom])
+
+  useEffect(() => {
+    redrawAnnotations()
+  }, [redrawAnnotations])
+
+  // Update selection highlight color on text layer without re-rendering PDF
+  useEffect(() => {
+    if (textLayerRef.current) {
+      textLayerRef.current.style.setProperty(
+        '--selection-color',
+        `${HIGHLIGHTER_SOUND_MAP[highlighterColor].hex}66`
+      )
+    }
+  }, [highlighterColor])
+
+  // Render base PDF canvas and textLayer
+  useEffect(() => {
+    let renderTask: pdfjsLib.RenderTask | null = null
+    let activeTextLayer: pdfjsLib.TextLayer | null = null
+    let cancelled = false
+
+    const render = async () => {
+      try {
+        const page = await pdfDoc.getPage(pageNumber)
+        if (cancelled) return
+        const viewport = page.getViewport({ scale: zoom })
+
+        const pdfCanvas = pdfCanvasRef.current
+        const annotCanvas = annotCanvasRef.current
+        const textContainer = textLayerRef.current
+        if (!pdfCanvas || !annotCanvas) return
+
+        const ctx = pdfCanvas.getContext('2d')
+        if (!ctx) return
+
+        pdfCanvas.width = viewport.width
+        pdfCanvas.height = viewport.height
+        pdfCanvas.style.width = `${viewport.width}px`
+        pdfCanvas.style.height = `${viewport.height}px`
+
+        annotCanvas.width = viewport.width
+        annotCanvas.height = viewport.height
+        annotCanvas.style.width = `${viewport.width}px`
+        annotCanvas.style.height = `${viewport.height}px`
+
+        if (textContainer) {
+          textContainer.style.width = `${viewport.width}px`
+          textContainer.style.height = `${viewport.height}px`
+          textContainer.style.setProperty('--total-scale-factor', `${zoom}`)
+          textContainer.style.setProperty('--scale-round-x', '1px')
+          textContainer.style.setProperty('--scale-round-y', '1px')
+          textContainer.style.setProperty(
+            '--selection-color',
+            `${HIGHLIGHTER_SOUND_MAP[highlighterColor].hex}66`
+          )
+          textContainer.style.color = 'transparent'
+          textContainer.style.webkitTextFillColor = 'transparent'
+          textContainer.innerHTML = ''
+        }
+
+        renderTask = page.render({
+          canvasContext: ctx,
+          viewport,
+          canvas: pdfCanvas,
+        })
+        await renderTask.promise
+        if (cancelled) return
+
+        if (textContainer) {
+          const textContent = await page.getTextContent()
+          if (!cancelled) {
+            activeTextLayer = new pdfjsLib.TextLayer({
+              textContentSource: textContent,
+              container: textContainer,
+              viewport,
+            })
+            await activeTextLayer.render()
+          }
+        }
+
+        redrawAnnotations()
+      } catch (err: unknown) {
+        if ((err as { name?: string })?.name !== 'RenderingCancelledException') {
+          console.error(`Page ${pageNumber} render error:`, err)
+        }
+      }
+    }
+
+    render()
+    return () => {
+      cancelled = true
+      if (renderTask) renderTask.cancel()
+      if (activeTextLayer) activeTextLayer.cancel()
+    }
+  }, [pdfDoc, pageNumber, zoom, redrawAnnotations])
+
+  return (
+    <div
+      ref={pageContainerRef}
+      id={`pdf-page-${pageNumber}`}
+      data-page-number={pageNumber}
+      className="flex flex-col items-center shrink-0"
+    >
+      <div className="relative shadow-2xl rounded-sm bg-white overflow-hidden transition-all shrink-0">
+        {/* Base PDF Canvas */}
+        <canvas ref={pdfCanvasRef} className="block" />
+
+        {/* PDF.js Text Layer for text recognition & selection */}
+        <div
+          ref={textLayerRef}
+          className="pdf-text-layer textLayer absolute inset-0 z-10"
+          style={{
+            color: 'transparent',
+            WebkitTextFillColor: 'transparent',
+            pointerEvents: currentTool === 'highlighter' ? 'auto' : 'none',
+            cursor: currentTool === 'highlighter' ? 'text' : 'default',
+          }}
+          onPointerDown={onTextLayerPointerDown}
+        />
+
+        {/* Interactive Annotation Canvas */}
+        <canvas
+          ref={annotCanvasRef}
+          data-page-number={pageNumber}
+          className="absolute inset-0 z-20 touch-none"
+          style={{
+            pointerEvents: currentTool === 'highlighter' ? 'none' : 'auto',
+            cursor:
+              currentTool === 'pen'
+                ? 'crosshair'
+                : currentTool === 'text'
+                ? 'text'
+                : currentTool === 'eraser'
+                ? 'cell'
+                : 'default',
+          }}
+          onPointerDown={(e) => onPointerDown(e, pageNumber)}
+          onPointerMove={(e) => onPointerMove(e, pageNumber)}
+          onPointerUp={(e) => onPointerUp(e)}
+          onPointerCancel={(e) => onPointerUp(e)}
+          onClick={(e) => onCanvasClick(e, pageNumber)}
+        />
+
+        {/* Placed Text Annotations Overlay */}
+        <div className="absolute inset-0 pointer-events-none z-30 overflow-hidden">
+          {(pageAnnotations?.texts || []).map((item) => (
+            <div
+              key={item.id}
+              className="absolute pointer-events-auto group/item flex items-center gap-1 rounded bg-background/80 px-1.5 py-0.5 shadow-xs border border-border/40 backdrop-blur-xs transition-shadow hover:ring-1 hover:ring-primary"
+              style={{
+                left: `${item.x * zoom}px`,
+                top: `${item.y * zoom}px`,
+                fontSize: `${item.fontSize * zoom}px`,
+                color: item.color,
+              }}
+              onDoubleClick={() => onEditText(pageNumber, item.id, item.text)}
+            >
+              <span className="font-medium whitespace-pre-wrap">{item.text}</span>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onDeleteText(pageNumber, item.id)
+                }}
+                className="opacity-0 group-hover/item:opacity-100 rounded hover:bg-destructive/10 p-0.5 text-destructive ml-1"
+                title="Delete note"
+              >
+                <Trash2 className="size-3 text-destructive" />
+              </button>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {isContinuous && totalNumPages > 1 && (
+        <span className="mt-2 text-xs font-medium text-muted-foreground select-none">
+          Page {pageNumber} of {totalNumPages}
+        </span>
+      )}
+    </div>
+  )
+}
+
 interface PdfAnnotatorProps {
   document: HighlightDocument
   signedUrl: string
@@ -113,6 +421,7 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
   const [pdfLoading, setPdfLoading] = useState<boolean>(true)
   const [pdfError, setPdfError] = useState<string | null>(null)
   const [zoom, setZoom] = useState<number>(1.2)
+  const [viewMode, setViewMode] = useState<'single' | 'continuous'>('continuous')
 
   // Tool states
   const [currentTool, setCurrentTool] = useState<ToolType>('highlighter')
@@ -137,13 +446,11 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
 
   // In-flight drawing stroke and text selection
   const isDrawingRef = useRef<boolean>(false)
+  const activeDrawingPageRef = useRef<number | null>(null)
   const currentStrokeRef = useRef<DrawingStroke | null>(null)
   const isSelectingHighlightRef = useRef<boolean>(false)
 
-  // Canvas & overlay elements
-  const pdfCanvasRef = useRef<HTMLCanvasElement | null>(null)
-  const annotationCanvasRef = useRef<HTMLCanvasElement | null>(null)
-  const textLayerRef = useRef<HTMLDivElement | null>(null)
+  // Scroll container viewport element
   const containerRef = useRef<HTMLDivElement | null>(null)
 
   // Status and Modals
@@ -221,171 +528,14 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
     }
   }, [signedUrl])
 
-  // Get current page annotations
-  const getCurrentPageAnnotations = useCallback((): PageAnnotations => {
-    const found = annotations.find((p) => p.pageNumber === currentPage)
-    return found || { pageNumber: currentPage, strokes: [], texts: [] }
-  }, [annotations, currentPage])
-
-  // Redraw annotation canvas
-  const redrawAnnotations = useCallback(() => {
-    const canvas = annotationCanvasRef.current
-    if (!canvas) return
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return
-
-    ctx.clearRect(0, 0, canvas.width, canvas.height)
-    const pageData = getCurrentPageAnnotations()
-
-    // Draw all strokes
-    pageData.strokes.forEach((stroke) => {
-      ctx.save()
-
-      if (stroke.rect) {
-        // Text-recognition snapped highlight box
-        ctx.globalCompositeOperation = 'multiply'
-        ctx.fillStyle = stroke.color
-        ctx.globalAlpha = stroke.opacity || 0.45
-        ctx.fillRect(
-          stroke.rect.x * zoom,
-          stroke.rect.y * zoom,
-          stroke.rect.width * zoom,
-          stroke.rect.height * zoom
-        )
-      } else if (stroke.points && stroke.points.length >= 2) {
-        ctx.beginPath()
-
-        if (stroke.type === 'highlighter') {
-          ctx.globalCompositeOperation = 'multiply'
-          ctx.strokeStyle = stroke.color
-          ctx.globalAlpha = stroke.opacity || 0.45
-          ctx.lineWidth = stroke.width * zoom
-          ctx.lineCap = 'round'
-          ctx.lineJoin = 'round'
-        } else {
-          ctx.globalCompositeOperation = 'source-over'
-          ctx.strokeStyle = stroke.color
-          ctx.globalAlpha = stroke.opacity || 1
-          ctx.lineWidth = stroke.width * zoom
-          ctx.lineCap = 'round'
-          ctx.lineJoin = 'round'
-        }
-
-        const p0 = stroke.points[0]
-        ctx.moveTo(p0.x * zoom, p0.y * zoom)
-        for (let i = 1; i < stroke.points.length; i++) {
-          const p = stroke.points[i]
-          ctx.lineTo(p.x * zoom, p.y * zoom)
-        }
-        ctx.stroke()
-      }
-
-      ctx.restore()
-    })
-  }, [getCurrentPageAnnotations, zoom])
-
-  // Automatically redraw when annotations change
-  useEffect(() => {
-    redrawAnnotations()
-  }, [annotations, redrawAnnotations])
-
-  // Update selection highlight color on text layer
-  useEffect(() => {
-    if (textLayerRef.current) {
-      textLayerRef.current.style.setProperty(
-        '--selection-color',
-        `${HIGHLIGHTER_SOUND_MAP[highlighterColor].hex}66`
-      )
-    }
-  }, [highlighterColor])
-
-  // Render PDF Page onto pdfCanvas and TextLayer
-  useEffect(() => {
-    if (!pdfDoc || currentPage < 1 || currentPage > numPages) return
-
-    let renderTask: pdfjsLib.RenderTask | null = null
-    let activeTextLayer: pdfjsLib.TextLayer | null = null
-    let cancelled = false
-
-    const renderPage = async () => {
-      try {
-        const page = await pdfDoc.getPage(currentPage)
-        const viewport = page.getViewport({ scale: zoom })
-
-        const pdfCanvas = pdfCanvasRef.current
-        const annotCanvas = annotationCanvasRef.current
-        const textContainer = textLayerRef.current
-        if (!pdfCanvas || !annotCanvas) return
-
-        const ctx = pdfCanvas.getContext('2d')
-        if (!ctx) return
-
-        // Set dimensions
-        pdfCanvas.width = viewport.width
-        pdfCanvas.height = viewport.height
-        pdfCanvas.style.width = `${viewport.width}px`
-        pdfCanvas.style.height = `${viewport.height}px`
-
-        annotCanvas.width = viewport.width
-        annotCanvas.height = viewport.height
-        annotCanvas.style.width = `${viewport.width}px`
-        annotCanvas.style.height = `${viewport.height}px`
-
-        if (textContainer) {
-          textContainer.style.width = `${viewport.width}px`
-          textContainer.style.height = `${viewport.height}px`
-          textContainer.style.setProperty('--total-scale-factor', `${zoom}`)
-          textContainer.style.setProperty('--scale-round-x', '1px')
-          textContainer.style.setProperty('--scale-round-y', '1px')
-          textContainer.style.setProperty(
-            '--selection-color',
-            `${HIGHLIGHTER_SOUND_MAP[highlighterColor].hex}66`
-          )
-          textContainer.style.color = 'transparent'
-          textContainer.style.webkitTextFillColor = 'transparent'
-          textContainer.innerHTML = ''
-        }
-
-        renderTask = page.render({
-          canvasContext: ctx,
-          viewport,
-          canvas: pdfCanvas,
-        })
-        await renderTask.promise
-        if (cancelled) return
-
-        // Render TextLayer for text recognition & highlighting
-        if (textContainer) {
-          const textContent = await page.getTextContent()
-          if (!cancelled) {
-            activeTextLayer = new pdfjsLib.TextLayer({
-              textContentSource: textContent,
-              container: textContainer,
-              viewport,
-            })
-            await activeTextLayer.render()
-          }
-        }
-
-        redrawAnnotations()
-      } catch (err: unknown) {
-        if ((err as { name?: string })?.name !== 'RenderingCancelledException') {
-          console.error('Page render error:', err)
-        }
-      }
-    }
-
-    renderPage()
-    return () => {
-      cancelled = true
-      if (renderTask) {
-        renderTask.cancel()
-      }
-      if (activeTextLayer) {
-        activeTextLayer.cancel()
-      }
-    }
-  }, [pdfDoc, currentPage, zoom, numPages, highlighterColor, redrawAnnotations])
+  // Get specific page annotations
+  const getPageAnnotations = useCallback(
+    (pageNumber: number): PageAnnotations => {
+      const found = annotations.find((p) => p.pageNumber === pageNumber)
+      return found || { pageNumber, strokes: [], texts: [] }
+    },
+    [annotations]
+  )
 
   // Update annotations state and history
   const updateAnnotationsState = useCallback(
@@ -436,7 +586,7 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
     soundManager.startDrawingSound('highlighter', highlighterColor)
   }
 
-  // Global pointer up handler for text recognition highlighting
+  // Global pointer up handler for text recognition highlighting across pages
   useEffect(() => {
     const handleGlobalPointerUp = () => {
       if (!isSelectingHighlightRef.current) return
@@ -457,14 +607,19 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
       }
 
       const range = selection.getRangeAt(0)
-      const textLayerEl = textLayerRef.current
-      if (!textLayerEl) return
+      const startNode = range.startContainer
+      const startEl = startNode instanceof Element ? startNode : startNode.parentElement
+      const pageEl = startEl?.closest('[data-page-number]')
+      if (!pageEl) {
+        selection.removeAllRanges()
+        return
+      }
 
-      // Ensure selection was on our document text layer
-      if (
-        !textLayerEl.contains(range.commonAncestorContainer) &&
-        !textLayerEl.contains(range.startContainer)
-      ) {
+      const pageNumStr = pageEl.getAttribute('data-page-number')
+      const targetPageNumber = pageNumStr ? parseInt(pageNumStr, 10) : currentPage
+      const textLayerEl = pageEl.querySelector('.pdf-text-layer') as HTMLElement | null
+      if (!textLayerEl) {
+        selection.removeAllRanges()
         return
       }
 
@@ -513,14 +668,14 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
         rect,
       }))
 
-      const pageData = getCurrentPageAnnotations()
+      const pageData = getPageAnnotations(targetPageNumber)
       const updatedPage: PageAnnotations = {
         ...pageData,
         strokes: [...pageData.strokes, ...newStrokes],
       }
 
-      const nextAnnotations = annotations.some((p) => p.pageNumber === currentPage)
-        ? annotations.map((p) => (p.pageNumber === currentPage ? updatedPage : p))
+      const nextAnnotations = annotations.some((p) => p.pageNumber === targetPageNumber)
+        ? annotations.map((p) => (p.pageNumber === targetPageNumber ? updatedPage : p))
         : [...annotations, updatedPage]
 
       updateAnnotationsState(nextAnnotations)
@@ -537,14 +692,15 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
     zoom,
     currentPage,
     annotations,
-    getCurrentPageAnnotations,
+    getPageAnnotations,
     updateAnnotationsState,
   ])
 
-  // Pointer event handlers for drawing & audio
-  const getCanvasCoords = (e: React.PointerEvent<HTMLCanvasElement>): Point => {
-    const canvas = annotationCanvasRef.current
-    if (!canvas) return { x: 0, y: 0 }
+  // Pointer event helpers for drawing & audio
+  const getCanvasCoords = (
+    e: React.PointerEvent<HTMLCanvasElement>,
+    canvas: HTMLCanvasElement
+  ): Point => {
     const rect = canvas.getBoundingClientRect()
     return {
       x: (e.clientX - rect.left) / zoom,
@@ -552,9 +708,12 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
     }
   }
 
-  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+  const handlePointerDown = (
+    e: React.PointerEvent<HTMLCanvasElement>,
+    pageNumber: number
+  ) => {
     if (currentTool === 'eraser') {
-      handleEraseAt(e)
+      handleEraseAt(e, pageNumber)
       return
     }
 
@@ -562,8 +721,16 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
       return
     }
 
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId)
+    } catch {
+      // Ignore pointer capture fallback
+    }
+
+    activeDrawingPageRef.current = pageNumber
     isDrawingRef.current = true
-    const pt = getCanvasCoords(e)
+    const canvas = e.currentTarget
+    const pt = getCanvasCoords(e, canvas)
 
     currentStrokeRef.current = {
       id: crypto.randomUUID(),
@@ -578,28 +745,31 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
     soundManager.startDrawingSound('pen')
   }
 
-  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+  const handlePointerMove = (
+    e: React.PointerEvent<HTMLCanvasElement>,
+    pageNumber: number
+  ) => {
     if (currentTool === 'eraser' && (e.buttons === 1 || e.buttons === 2)) {
-      handleEraseAt(e)
+      handleEraseAt(e, pageNumber)
       return
     }
 
     if (!isDrawingRef.current || !currentStrokeRef.current) return
+    if (activeDrawingPageRef.current !== pageNumber) return
 
-    const pt = getCanvasCoords(e)
+    const canvas = e.currentTarget
+    const pt = getCanvasCoords(e, canvas)
     const stroke = currentStrokeRef.current
     const lastPt = stroke.points[stroke.points.length - 1]
 
-    // Distance threshold to avoid duplicate redundant points
+    // Distance threshold to avoid redundant points
     const dx = pt.x - lastPt.x
     const dy = pt.y - lastPt.y
     if (dx * dx + dy * dy < 4) return
 
     stroke.points.push(pt)
 
-    // Incremental draw on canvas for instant visual response
-    const canvas = annotationCanvasRef.current
-    if (!canvas) return
+    // Incremental draw on canvas for instant visual feedback
     const ctx = canvas.getContext('2d')
     if (!ctx) return
 
@@ -618,36 +788,49 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
     ctx.restore()
   }
 
-  const handlePointerUp = () => {
-    // Stop the drawing audio when stroke finishes
+  const handlePointerUp = (e?: React.PointerEvent<HTMLCanvasElement>) => {
     soundManager.stopDrawingSound()
+
+    if (e && e.currentTarget && e.currentTarget.hasPointerCapture(e.pointerId)) {
+      try {
+        e.currentTarget.releasePointerCapture(e.pointerId)
+      } catch {
+        // Ignore
+      }
+    }
 
     if (!isDrawingRef.current || !currentStrokeRef.current) return
     isDrawingRef.current = false
+    const pageNumber = activeDrawingPageRef.current
+    activeDrawingPageRef.current = null
+    if (!pageNumber) return
 
     const completedStroke = currentStrokeRef.current
     currentStrokeRef.current = null
 
     if (completedStroke.points.length < 2) return
 
-    const pageData = getCurrentPageAnnotations()
+    const pageData = getPageAnnotations(pageNumber)
     const updatedPage: PageAnnotations = {
       ...pageData,
       strokes: [...pageData.strokes, completedStroke],
     }
 
-    const nextAnnotations = annotations.some((p) => p.pageNumber === currentPage)
-      ? annotations.map((p) => (p.pageNumber === currentPage ? updatedPage : p))
+    const nextAnnotations = annotations.some((p) => p.pageNumber === pageNumber)
+      ? annotations.map((p) => (p.pageNumber === pageNumber ? updatedPage : p))
       : [...annotations, updatedPage]
 
     updateAnnotationsState(nextAnnotations)
-    redrawAnnotations()
   }
 
   // Erase stroke or text near pointer
-  const handleEraseAt = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const pt = getCanvasCoords(e)
-    const pageData = getCurrentPageAnnotations()
+  const handleEraseAt = (
+    e: React.PointerEvent<HTMLCanvasElement>,
+    pageNumber: number
+  ) => {
+    const canvas = e.currentTarget
+    const pt = getCanvasCoords(e, canvas)
+    const pageData = getPageAnnotations(pageNumber)
     const threshold = 18
 
     // Filter out strokes that pass close to pt or contain pt in their rect
@@ -683,19 +866,20 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
         texts: filteredTexts,
       }
       const nextAnnotations = annotations.map((p) =>
-        p.pageNumber === currentPage ? updatedPage : p
+        p.pageNumber === pageNumber ? updatedPage : p
       )
       updateAnnotationsState(nextAnnotations)
-      redrawAnnotations()
     }
   }
 
   // Text insertion on click when text tool is active
-  const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+  const handleCanvasClick = (
+    e: React.MouseEvent<HTMLCanvasElement>,
+    pageNumber: number
+  ) => {
     if (currentTool !== 'text') return
 
-    const canvas = annotationCanvasRef.current
-    if (!canvas) return
+    const canvas = e.currentTarget
     const rect = canvas.getBoundingClientRect()
     const x = (e.clientX - rect.left) / zoom
     const y = (e.clientY - rect.top) / zoom
@@ -712,28 +896,27 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
       fontSize: textSize,
     }
 
-    const pageData = getCurrentPageAnnotations()
+    const pageData = getPageAnnotations(pageNumber)
     const updatedPage: PageAnnotations = {
       ...pageData,
       texts: [...pageData.texts, newText],
     }
 
-    const nextAnnotations = annotations.some((p) => p.pageNumber === currentPage)
-      ? annotations.map((p) => (p.pageNumber === currentPage ? updatedPage : p))
+    const nextAnnotations = annotations.some((p) => p.pageNumber === pageNumber)
+      ? annotations.map((p) => (p.pageNumber === pageNumber ? updatedPage : p))
       : [...annotations, updatedPage]
 
     updateAnnotationsState(nextAnnotations)
   }
 
   // Text edit / delete
-  const handleEditText = (textId: string, currentVal: string) => {
+  const handleEditText = (pageNumber: number, textId: string, currentVal: string) => {
     const updated = prompt('Edit note text:', currentVal)
     if (updated === null) return
 
-    const pageData = getCurrentPageAnnotations()
+    const pageData = getPageAnnotations(pageNumber)
     let updatedTexts: TextAnnotation[] = []
     if (updated.trim() === '') {
-      // delete
       updatedTexts = pageData.texts.filter((t) => t.id !== textId)
     } else {
       updatedTexts = pageData.texts.map((t) =>
@@ -742,19 +925,39 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
     }
 
     const nextAnnotations = annotations.map((p) =>
-      p.pageNumber === currentPage ? { ...p, texts: updatedTexts } : p
+      p.pageNumber === pageNumber ? { ...p, texts: updatedTexts } : p
     )
     updateAnnotationsState(nextAnnotations)
   }
 
-  const handleDeleteText = (textId: string) => {
+  const handleDeleteText = (pageNumber: number, textId: string) => {
     const nextAnnotations = annotations.map((p) =>
-      p.pageNumber === currentPage
+      p.pageNumber === pageNumber
         ? { ...p, texts: p.texts.filter((t) => t.id !== textId) }
         : p
     )
     updateAnnotationsState(nextAnnotations)
   }
+
+  // Continuous scroll page visibility tracking
+  const handlePageVisible = useCallback((pageNumber: number) => {
+    setCurrentPage(pageNumber)
+  }, [])
+
+  // Page navigation handler
+  const handlePageChange = useCallback(
+    (newPage: number) => {
+      if (newPage < 1 || newPage > numPages) return
+      setCurrentPage(newPage)
+      if (viewMode === 'continuous') {
+        const pageEl = window.document.getElementById(`pdf-page-${newPage}`)
+        if (pageEl) {
+          pageEl.scrollIntoView({ behavior: 'smooth', block: 'start' })
+        }
+      }
+    },
+    [numPages, viewMode]
+  )
 
   // Save annotations to database
   const handleSave = () => {
@@ -957,12 +1160,10 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
     }
   }
 
-  const currentPageData = getCurrentPageAnnotations()
-
   return (
-    <div className="flex flex-col min-h-[calc(100vh-5rem)] w-full max-w-full min-w-0 gap-3 pb-8">
+    <div className="flex flex-col h-[calc(100dvh-6.5rem)] md:h-[calc(100dvh-7.5rem)] w-full max-w-full min-w-0 gap-2.5 overflow-hidden">
       {/* Top Header Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-2 shrink-0">
         {/* Back and Title */}
         <div className="flex items-center gap-3 min-w-0">
           <Button
@@ -1075,7 +1276,7 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
       </div>
 
       {/* Floating Sticky Toolbar */}
-      <div className="sticky top-2 z-20 w-full max-w-full min-w-0">
+      <div className="sticky top-0 z-20 w-full max-w-full min-w-0 shrink-0">
         <AnnotatorToolbar
           currentTool={currentTool}
           onToolChange={setCurrentTool}
@@ -1091,7 +1292,9 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
           onTextColorChange={setTextColor}
           currentPage={currentPage}
           numPages={numPages}
-          onPageChange={setCurrentPage}
+          onPageChange={handlePageChange}
+          viewMode={viewMode}
+          onViewModeChange={setViewMode}
           zoom={zoom}
           onZoomChange={setZoom}
           onZoomFitWidth={handleZoomFitWidth}
@@ -1105,11 +1308,46 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
         />
       </div>
 
-      {/* PDF Viewport & Canvas Area */}
+      {/* PDF Viewport Area with dedicated scrollbars & centered content */}
       <div
         ref={containerRef}
-        className="relative flex-1 w-full max-w-full min-w-0 overflow-auto rounded-xl border bg-muted/20 p-4 md:p-8 min-h-[600px] flex"
+        className="relative flex-1 min-h-0 w-full max-w-full min-w-0 overflow-auto rounded-xl border bg-muted/20 p-4 md:p-8 flex"
       >
+        {/* Scoped CSS for PDF Text Layer */}
+        <style>{`
+          .pdf-text-layer {
+            color: transparent !important;
+            -webkit-text-fill-color: transparent !important;
+            position: absolute;
+            inset: 0;
+            overflow: hidden;
+            line-height: 1;
+          }
+          .pdf-text-layer span,
+          .pdf-text-layer br {
+            color: transparent !important;
+            -webkit-text-fill-color: transparent !important;
+            position: absolute !important;
+            white-space: pre !important;
+            cursor: text !important;
+            transform-origin: 0% 0% !important;
+            font-size: calc(var(--total-scale-factor, 1) * var(--font-height, 12px)) !important;
+            transform: rotate(var(--rotate, 0deg)) scaleX(var(--scale-x, 1)) !important;
+            -webkit-user-select: text !important;
+            user-select: text !important;
+          }
+          .pdf-text-layer ::selection {
+            background: var(--selection-color, rgba(253, 224, 71, 0.45));
+            color: transparent !important;
+            -webkit-text-fill-color: transparent !important;
+          }
+          .pdf-text-layer ::-moz-selection {
+            background: var(--selection-color, rgba(253, 224, 71, 0.45));
+            color: transparent !important;
+            -webkit-text-fill-color: transparent !important;
+          }
+        `}</style>
+
         {pdfLoading && (
           <div className="m-auto flex flex-col items-center justify-center gap-3 py-32 text-muted-foreground">
             <Loader2 className="size-8 animate-spin text-primary" />
@@ -1127,117 +1365,55 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
           </div>
         )}
 
-        {!pdfLoading && !pdfError && (
-          <div className="m-auto flex flex-col items-center justify-center shrink-0">
-            <div
-              className="relative shadow-2xl rounded-sm bg-white overflow-hidden transition-all shrink-0"
-            >
-            {/* Base PDF Canvas */}
-            <canvas ref={pdfCanvasRef} className="block" />
-
-            {/* Scoped CSS for PDF Text Layer - guarantees 100% invisible transparent text matching canvas glyphs */}
-            <style>{`
-              .pdf-text-layer {
-                color: transparent !important;
-                -webkit-text-fill-color: transparent !important;
-                position: absolute;
-                inset: 0;
-                overflow: hidden;
-                line-height: 1;
-              }
-              .pdf-text-layer span,
-              .pdf-text-layer br {
-                color: transparent !important;
-                -webkit-text-fill-color: transparent !important;
-                position: absolute !important;
-                white-space: pre !important;
-                cursor: text !important;
-                transform-origin: 0% 0% !important;
-                font-size: calc(var(--total-scale-factor, 1) * var(--font-height, 12px)) !important;
-                transform: rotate(var(--rotate, 0deg)) scaleX(var(--scale-x, 1)) !important;
-                -webkit-user-select: text !important;
-                user-select: text !important;
-              }
-              .pdf-text-layer ::selection {
-                background: var(--selection-color, rgba(253, 224, 71, 0.45));
-                color: transparent !important;
-                -webkit-text-fill-color: transparent !important;
-              }
-              .pdf-text-layer ::-moz-selection {
-                background: var(--selection-color, rgba(253, 224, 71, 0.45));
-                color: transparent !important;
-                -webkit-text-fill-color: transparent !important;
-              }
-            `}</style>
-
-            {/* PDF.js Text Layer for text recognition & selection */}
-            <div
-              ref={textLayerRef}
-              className="pdf-text-layer textLayer absolute inset-0 z-10"
-              style={{
-                color: 'transparent',
-                WebkitTextFillColor: 'transparent',
-                pointerEvents: currentTool === 'highlighter' ? 'auto' : 'none',
-                cursor: currentTool === 'highlighter' ? 'text' : 'default',
-              }}
-              onPointerDown={handleTextLayerPointerDown}
-            />
-
-            {/* Interactive Annotation Canvas */}
-            <canvas
-              ref={annotationCanvasRef}
-              className="absolute inset-0 z-20 touch-none"
-              style={{
-                pointerEvents: currentTool === 'highlighter' ? 'none' : 'auto',
-                cursor:
-                  currentTool === 'pen'
-                    ? 'crosshair'
-                    : currentTool === 'text'
-                    ? 'text'
-                    : currentTool === 'eraser'
-                    ? 'cell'
-                    : 'default',
-              }}
-              onPointerDown={handlePointerDown}
-              onPointerMove={handlePointerMove}
-              onPointerUp={handlePointerUp}
-              onPointerCancel={handlePointerUp}
-              onPointerLeave={handlePointerUp}
-              onClick={handleCanvasClick}
-            />
-
-            {/* Placed Text Annotations Overlay */}
-            <div className="absolute inset-0 pointer-events-none z-30 overflow-hidden">
-              {currentPageData.texts.map((item) => (
-                <div
-                  key={item.id}
-                  className="absolute pointer-events-auto group/item flex items-center gap-1 rounded bg-background/80 px-1.5 py-0.5 shadow-xs border border-border/40 backdrop-blur-xs transition-shadow hover:ring-1 hover:ring-primary"
-                  style={{
-                    left: `${item.x * zoom}px`,
-                    top: `${item.y * zoom}px`,
-                    fontSize: `${item.fontSize * zoom}px`,
-                    color: item.color,
-                  }}
-                  onDoubleClick={() => handleEditText(item.id, item.text)}
-                >
-                  <span className="font-medium whitespace-pre-wrap">{item.text}</span>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      handleDeleteText(item.id)
-                    }}
-                    className="opacity-0 group-hover/item:opacity-100 rounded hover:bg-destructive/10 p-0.5 text-destructive ml-1"
-                    title="Delete note"
-                  >
-                    <Trash2 className="size-3 text-destructive" />
-                  </button>
-                </div>
+        {!pdfLoading && !pdfError && pdfDoc && (
+          viewMode === 'continuous' ? (
+            <div className="m-auto flex flex-col items-center justify-start gap-8 py-4 shrink-0">
+              {Array.from({ length: numPages }, (_, i) => i + 1).map((pNum) => (
+                <PdfPageView
+                  key={pNum}
+                  pageNumber={pNum}
+                  totalNumPages={numPages}
+                  pdfDoc={pdfDoc}
+                  zoom={zoom}
+                  pageAnnotations={getPageAnnotations(pNum)}
+                  currentTool={currentTool}
+                  highlighterColor={highlighterColor}
+                  isContinuous={true}
+                  onPointerDown={handlePointerDown}
+                  onPointerMove={handlePointerMove}
+                  onPointerUp={handlePointerUp}
+                  onCanvasClick={handleCanvasClick}
+                  onEditText={handleEditText}
+                  onDeleteText={handleDeleteText}
+                  onTextLayerPointerDown={handleTextLayerPointerDown}
+                  onVisible={handlePageVisible}
+                  scrollContainerRef={containerRef}
+                />
               ))}
             </div>
-          </div>
-        </div>
-      )}
+          ) : (
+            <div className="m-auto flex flex-col items-center justify-center shrink-0 py-4">
+              <PdfPageView
+                key={currentPage}
+                pageNumber={currentPage}
+                totalNumPages={numPages}
+                pdfDoc={pdfDoc}
+                zoom={zoom}
+                pageAnnotations={getPageAnnotations(currentPage)}
+                currentTool={currentTool}
+                highlighterColor={highlighterColor}
+                isContinuous={false}
+                onPointerDown={handlePointerDown}
+                onPointerMove={handlePointerMove}
+                onPointerUp={handlePointerUp}
+                onCanvasClick={handleCanvasClick}
+                onEditText={handleEditText}
+                onDeleteText={handleDeleteText}
+                onTextLayerPointerDown={handleTextLayerPointerDown}
+              />
+            </div>
+          )
+        )}
       </div>
 
       {/* Unsaved Changes Leave Confirmation Modal */}

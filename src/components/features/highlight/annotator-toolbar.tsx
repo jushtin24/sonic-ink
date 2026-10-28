@@ -24,6 +24,8 @@ import {
   ChevronLeft,
   ChevronRight,
   RotateCcw,
+  ScrollText,
+  FileText,
 } from 'lucide-react'
 
 interface AnnotatorToolbarProps {
@@ -46,10 +48,12 @@ interface AnnotatorToolbarProps {
   textColor: string
   onTextColorChange: (color: string) => void
 
-  // Pagination
+  // Pagination & View Mode
   currentPage: number
   numPages: number
   onPageChange: (page: number) => void
+  viewMode?: 'single' | 'continuous'
+  onViewModeChange?: (mode: 'single' | 'continuous') => void
 
   // Zoom
   zoom: number
@@ -93,6 +97,8 @@ export function AnnotatorToolbar({
   currentPage,
   numPages,
   onPageChange,
+  viewMode = 'continuous',
+  onViewModeChange,
   zoom,
   onZoomChange,
   onZoomFitWidth,
@@ -313,7 +319,7 @@ export function AnnotatorToolbar({
 
       <Separator orientation="vertical" className="hidden h-6 md:block" />
 
-      {/* Pagination Controls */}
+      {/* Pagination & View Mode Controls */}
       <div className="flex items-center gap-1">
         <Button
           variant="ghost"
@@ -324,7 +330,7 @@ export function AnnotatorToolbar({
         >
           <ChevronLeft className="size-4" />
         </Button>
-        <span className="px-1 text-xs font-medium text-muted-foreground select-none">
+        <span className="px-1 text-xs font-medium text-muted-foreground select-none tabular-nums">
           {currentPage} / {numPages || 1}
         </span>
         <Button
@@ -336,6 +342,34 @@ export function AnnotatorToolbar({
         >
           <ChevronRight className="size-4" />
         </Button>
+
+        {onViewModeChange && (
+          <>
+            <Separator orientation="vertical" className="h-4 mx-1" />
+            <div className="flex items-center rounded-lg border bg-muted/30 p-0.5 gap-0.5" title="Switch View Mode">
+              <Button
+                variant={viewMode === 'single' ? 'secondary' : 'ghost'}
+                size="icon-xs"
+                onClick={() => onViewModeChange('single')}
+                title="Single Page View"
+                className={viewMode === 'single' ? 'bg-background shadow-xs text-primary' : 'text-muted-foreground'}
+              >
+                <FileText className="size-3.5" />
+                <span className="sr-only">Single Page</span>
+              </Button>
+              <Button
+                variant={viewMode === 'continuous' ? 'secondary' : 'ghost'}
+                size="icon-xs"
+                onClick={() => onViewModeChange('continuous')}
+                title="Continuous Scroll View"
+                className={viewMode === 'continuous' ? 'bg-background shadow-xs text-primary' : 'text-muted-foreground'}
+              >
+                <ScrollText className="size-3.5" />
+                <span className="sr-only">Continuous Scroll</span>
+              </Button>
+            </div>
+          </>
+        )}
       </div>
 
       <Separator orientation="vertical" className="hidden h-6 md:block" />
