@@ -924,6 +924,30 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
     soundManager.setMuted(nextMuted)
   }
 
+  // Zoom Fit to Width
+  const handleZoomFitWidth = useCallback(async () => {
+    if (!containerRef.current || !pdfDoc) return
+    try {
+      const page = await pdfDoc.getPage(currentPage)
+      const unscaledViewport = page.getViewport({ scale: 1.0 })
+      const unscaledWidth = unscaledViewport.width
+      if (!unscaledWidth || unscaledWidth <= 0) return
+
+      const container = containerRef.current
+      const style = window.getComputedStyle(container)
+      const paddingX =
+        (parseFloat(style.paddingLeft) || 32) + (parseFloat(style.paddingRight) || 32)
+      const availableWidth = container.clientWidth - paddingX - 16
+
+      if (availableWidth > 0) {
+        const targetZoom = Math.min(3.0, Math.max(0.5, availableWidth / unscaledWidth))
+        setZoom(Math.round(targetZoom * 100) / 100)
+      }
+    } catch (err) {
+      console.error('Error calculating fit to width zoom:', err)
+    }
+  }, [pdfDoc, currentPage])
+
   // Back button guard
   const handleBack = () => {
     if (isDirty) {
@@ -936,7 +960,7 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
   const currentPageData = getCurrentPageAnnotations()
 
   return (
-    <div className="flex flex-col min-h-[calc(100vh-5rem)] gap-3 pb-8">
+    <div className="flex flex-col min-h-[calc(100vh-5rem)] w-full max-w-full min-w-0 gap-3 pb-8">
       {/* Top Header Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3">
         {/* Back and Title */}
@@ -1051,7 +1075,7 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
       </div>
 
       {/* Floating Sticky Toolbar */}
-      <div className="sticky top-2 z-30">
+      <div className="sticky top-2 z-20 w-full max-w-full min-w-0">
         <AnnotatorToolbar
           currentTool={currentTool}
           onToolChange={setCurrentTool}
@@ -1070,6 +1094,7 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
           onPageChange={setCurrentPage}
           zoom={zoom}
           onZoomChange={setZoom}
+          onZoomFitWidth={handleZoomFitWidth}
           canUndo={historyIndex > 0}
           canRedo={historyIndex < history.length - 1}
           onUndo={handleUndo}
@@ -1083,17 +1108,17 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
       {/* PDF Viewport & Canvas Area */}
       <div
         ref={containerRef}
-        className="relative flex-1 flex flex-col items-center justify-start overflow-auto rounded-xl border bg-muted/20 p-4 md:p-8 min-h-[600px]"
+        className="relative flex-1 w-full max-w-full min-w-0 overflow-auto rounded-xl border bg-muted/20 p-4 md:p-8 min-h-[600px] flex"
       >
         {pdfLoading && (
-          <div className="flex flex-col items-center justify-center gap-3 py-32 text-muted-foreground">
+          <div className="m-auto flex flex-col items-center justify-center gap-3 py-32 text-muted-foreground">
             <Loader2 className="size-8 animate-spin text-primary" />
             <p className="text-sm font-medium">Loading PDF document...</p>
           </div>
         )}
 
         {pdfError && (
-          <div className="flex flex-col items-center justify-center gap-3 py-32 text-destructive">
+          <div className="m-auto flex flex-col items-center justify-center gap-3 py-32 text-destructive">
             <AlertCircle className="size-8" />
             <p className="text-sm font-medium">{pdfError}</p>
             <Button variant="outline" size="sm" onClick={() => window.location.reload()}>
@@ -1103,9 +1128,10 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
         )}
 
         {!pdfLoading && !pdfError && (
-          <div
-            className="relative shadow-2xl rounded-sm bg-white overflow-hidden transition-all"
-          >
+          <div className="m-auto flex flex-col items-center justify-center shrink-0">
+            <div
+              className="relative shadow-2xl rounded-sm bg-white overflow-hidden transition-all shrink-0"
+            >
             {/* Base PDF Canvas */}
             <canvas ref={pdfCanvasRef} className="block" />
 
@@ -1210,7 +1236,8 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
               ))}
             </div>
           </div>
-        )}
+        </div>
+      )}
       </div>
 
       {/* Unsaved Changes Leave Confirmation Modal */}

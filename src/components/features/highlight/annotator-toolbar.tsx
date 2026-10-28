@@ -8,6 +8,7 @@ import {
 } from '@/src/types/highlight'
 import { Button } from '@/src/components/ui/button'
 import { Separator } from '@/src/components/ui/separator'
+import { Slider } from '@/src/components/ui/slider'
 import {
   Highlighter,
   PenTool,
@@ -17,6 +18,7 @@ import {
   Redo2,
   ZoomIn,
   ZoomOut,
+  Maximize2,
   Volume2,
   VolumeX,
   ChevronLeft,
@@ -52,6 +54,7 @@ interface AnnotatorToolbarProps {
   // Zoom
   zoom: number
   onZoomChange: (zoom: number) => void
+  onZoomFitWidth?: () => void
 
   // History & Actions
   canUndo: boolean
@@ -92,6 +95,7 @@ export function AnnotatorToolbar({
   onPageChange,
   zoom,
   onZoomChange,
+  onZoomFitWidth,
   canUndo,
   canRedo,
   onUndo,
@@ -337,28 +341,61 @@ export function AnnotatorToolbar({
       <Separator orientation="vertical" className="hidden h-6 md:block" />
 
       {/* Zoom and Sound Controls */}
-      <div className="flex items-center gap-1">
+      <div className="flex items-center gap-1.5">
         <Button
           variant="ghost"
           size="icon-xs"
-          disabled={zoom <= 0.6}
-          onClick={() => onZoomChange(Math.max(0.5, zoom - 0.15))}
-          title="Zoom Out"
+          disabled={zoom <= 0.5}
+          onClick={() => onZoomChange(Math.max(0.5, Math.round((zoom - 0.2) * 100) / 100))}
+          title="Zoom Out (-20%)"
         >
           <ZoomOut className="size-4" />
         </Button>
-        <span className="w-10 text-center text-xs font-medium text-muted-foreground select-none">
-          {Math.round(zoom * 100)}%
-        </span>
+
+        {/* Zoom Slider (50% to 300%) */}
+        <div className="w-24 sm:w-32 shrink-0 flex items-center px-1" title={`Zoom: ${Math.round(zoom * 100)}%`}>
+          <Slider
+            min={50}
+            max={300}
+            step={5}
+            value={[Math.round(zoom * 100)]}
+            onValueChange={(val) => {
+              const num = Array.isArray(val) ? val[0] : val
+              if (typeof num === 'number' && !isNaN(num)) {
+                onZoomChange(Math.round(num) / 100)
+              }
+            }}
+            aria-label="Zoom level"
+          />
+        </div>
+
         <Button
           variant="ghost"
           size="icon-xs"
-          disabled={zoom >= 2.5}
-          onClick={() => onZoomChange(Math.min(2.5, zoom + 0.15))}
-          title="Zoom In"
+          disabled={zoom >= 3.0}
+          onClick={() => onZoomChange(Math.min(3.0, Math.round((zoom + 0.2) * 100) / 100))}
+          title="Zoom In (+20%)"
         >
           <ZoomIn className="size-4" />
         </Button>
+
+        <span className="w-11 text-center text-xs font-semibold tabular-nums text-muted-foreground select-none">
+          {Math.round(zoom * 100)}%
+        </span>
+
+        {/* Full Width / Fit to Width Button */}
+        {onZoomFitWidth && (
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            onClick={onZoomFitWidth}
+            title="Fit to Full Width"
+            className="hover:text-primary"
+          >
+            <Maximize2 className="size-4" />
+            <span className="sr-only">Fit to Full Width</span>
+          </Button>
+        )}
 
         <Separator orientation="vertical" className="h-4 mx-0.5" />
 
