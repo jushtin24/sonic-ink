@@ -40,7 +40,7 @@ export default async function HighlightPage() {
   }
 
   return (
-    <div className="mx-auto max-w-7xl">
+    <div className="mx-auto w-full min-w-0 h-full flex flex-col p-3">
       <DocumentList
         initialDocuments={initialDocuments}
         initialTags={initialTags}

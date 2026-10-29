@@ -1,6 +1,6 @@
 import { notFound, redirect } from 'next/navigation'
 import { getHighlightDocumentById } from '@/src/app/actions/highlight'
-import { PdfAnnotator } from '@/src/components/features/highlight/pdf-annotator'
+import { PdfAnnotator } from '@/src/components/features/highlight/annotator/pdf-annotator'
 
 export const dynamic = 'force-dynamic'
 
@@ -22,7 +22,7 @@ export default async function DocumentHighlightPage({
   }
 
   return (
-    <div className="mx-auto w-full max-w-7xl min-w-0 h-full flex flex-col">
+    <div className="mx-auto w-full p-3 min-w-0 h-full flex flex-col">
       <PdfAnnotator
         document={result.document}
         signedUrl={result.signedUrl}

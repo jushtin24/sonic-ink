@@ -1,0 +1,237 @@
+'use client'
+
+import * as React from 'react'
+import { Button } from '@/src/components/ui/button'
+import { Input } from '@/src/components/ui/input'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/src/components/ui/dropdown-menu'
+import {
+  ChevronLeft,
+  Save,
+  Download,
+  Trash2,
+  Check,
+  Loader2,
+  Pencil,
+  MoreVertical,
+  Maximize2,
+  FileText,
+  ScrollText,
+  RotateCcw,
+} from 'lucide-react'
+
+interface AnnotatorHeaderProps {
+  docTitle: string
+  title: string
+  setTitle: (title: string) => void
+  isEditingTitle: boolean
+  setIsEditingTitle: (editing: boolean) => void
+  onRename: () => void
+  onBack: () => void
+  isDirty: boolean
+  isSaving: boolean
+  saveSuccess: boolean
+  onSave: () => void
+  isDownloading: boolean
+  pdfLoading: boolean
+  onDownload: () => void
+  onOpenDeleteConfirm: () => void
+  onZoomFitWidth: () => void
+  viewMode: 'single' | 'continuous'
+  onToggleViewMode: () => void
+  onClearPage: () => void
+}
+
+export function AnnotatorHeader({
+  docTitle,
+  title,
+  setTitle,
+  isEditingTitle,
+  setIsEditingTitle,
+  onRename,
+  onBack,
+  isDirty,
+  isSaving,
+  saveSuccess,
+  onSave,
+  isDownloading,
+  pdfLoading,
+  onDownload,
+  onOpenDeleteConfirm,
+  onZoomFitWidth,
+  viewMode,
+  onToggleViewMode,
+  onClearPage,
+}: AnnotatorHeaderProps) {
+  return (
+    <div className="flex items-center justify-between gap-2 border-b pb-2 shrink-0">
+      {/* Back and Title */}
+      <div className="flex items-center gap-2 min-w-0">
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={onBack}
+          className="gap-1 shrink-0 px-2 sm:px-3"
+        >
+          <ChevronLeft className="size-4" />
+          <span className="hidden sm:inline">Back</span>
+        </Button>
+
+        <div className="flex items-center gap-1.5 min-w-0">
+          {isEditingTitle ? (
+            <div className="flex items-center gap-1.5">
+              <Input
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') onRename()
+                  if (e.key === 'Escape') {
+                    setTitle(docTitle)
+                    setIsEditingTitle(false)
+                  }
+                }}
+                className="h-8 text-sm sm:text-base font-semibold w-40 sm:w-64"
+                autoFocus
+              />
+              <Button size="xs" onClick={onRename}>
+                Save
+              </Button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-1 group min-w-0">
+              <h1 className="truncate text-base sm:text-lg font-bold tracking-tight max-w-[120px] xs:max-w-[170px] sm:max-w-xs md:max-w-md">
+                {docTitle}
+              </h1>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                onClick={() => setIsEditingTitle(true)}
+                className="opacity-60 hover:opacity-100 shrink-0"
+                title="Rename document"
+              >
+                <Pencil className="size-3.5" />
+              </Button>
+            </div>
+          )}
+
+          {/* Unsaved Changes Indicator */}
+          {isDirty && (
+            <span className="flex items-center gap-1 rounded-full bg-amber-500/10 px-1.5 sm:px-2 py-0.5 text-[10px] sm:text-[11px] font-medium text-amber-600 dark:text-amber-400 shrink-0">
+              <span className="size-1.5 rounded-full bg-amber-500 animate-pulse" />
+              <span className="hidden xs:inline">Unsaved</span>
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* Action Buttons: Save, Download, More (Mobile) / Delete */}
+      <div className="flex items-center gap-1.5">
+        {/* Save Button */}
+        <Button
+          variant={isDirty ? 'default' : 'outline'}
+          size="sm"
+          onClick={onSave}
+          disabled={isSaving || !isDirty}
+          className="gap-1.5 h-8 text-xs sm:text-sm"
+        >
+          {isSaving ? (
+            <Loader2 className="size-3.5 animate-spin" />
+          ) : saveSuccess ? (
+            <Check className="size-3.5 text-green-500" />
+          ) : (
+            <Save className="size-3.5" />
+          )}
+          <span>{isSaving ? 'Saving...' : saveSuccess ? 'Saved!' : 'Save'}</span>
+        </Button>
+
+        {/* Desktop Download Button */}
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={onDownload}
+          disabled={isDownloading || pdfLoading}
+          className="hidden md:flex gap-1.5 h-8"
+          title="Download PDF with highlights and drawings"
+        >
+          {isDownloading ? (
+            <Loader2 className="size-3.5 animate-spin" />
+          ) : (
+            <Download className="size-3.5" />
+          )}
+          <span>{isDownloading ? 'Baking...' : 'Download PDF'}</span>
+        </Button>
+
+        {/* Desktop Delete Button */}
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          onClick={onOpenDeleteConfirm}
+          title="Delete PDF"
+          className="hidden md:flex text-destructive hover:bg-destructive/10 hover:text-destructive size-8"
+        >
+          <Trash2 className="size-4 text-destructive" />
+        </Button>
+
+        {/* Mobile Overflow Menu */}
+        <div className="flex md:hidden">
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={<Button variant="ghost" size="icon-sm" className="size-8" />}
+            >
+              <MoreVertical className="size-4" />
+              <span className="sr-only">More options</span>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-48">
+              <DropdownMenuItem
+                onClick={onDownload}
+                disabled={isDownloading || pdfLoading}
+              >
+                <Download className="size-4 mr-2" />
+                <span>Download / Share</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={onZoomFitWidth}>
+                <Maximize2 className="size-4 mr-2" />
+                <span>Fit to Width</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={onToggleViewMode}>
+                {viewMode === 'continuous' ? (
+                  <>
+                    <FileText className="size-4 mr-2" />
+                    <span>Single Page View</span>
+                  </>
+                ) : (
+                  <>
+                    <ScrollText className="size-4 mr-2" />
+                    <span>Continuous View</span>
+                  </>
+                )}
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setIsEditingTitle(true)}>
+                <Pencil className="size-4 mr-2" />
+                <span>Rename</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={onClearPage}>
+                <RotateCcw className="size-4 mr-2" />
+                <span>Clear Page Markings</span>
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                onClick={onOpenDeleteConfirm}
+                variant="destructive"
+              >
+                <Trash2 className="size-4 mr-2 text-destructive" />
+                <span>Delete Document</span>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </div>
+    </div>
+  )
+}
+
