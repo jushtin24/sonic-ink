@@ -12,6 +12,8 @@ class SoundManager {
   private isPlaying: boolean = false
   private isLoaded: boolean = false
   private strokeStartTime: number = 0
+  private stopTimer: ReturnType<typeof setTimeout> | null = null
+  private currentOneShot: AudioBufferSourceNode | null = null
 
   constructor() {
     // AudioContext is initialized on first user interaction
@@ -97,7 +99,18 @@ class SoundManager {
   public setMuted(muted: boolean) {
     this.isMuted = muted
     if (muted) {
+      if (this.stopTimer) {
+        clearTimeout(this.stopTimer)
+        this.stopTimer = null
+      }
       this.stopDrawingSound(false)
+      if (this.currentOneShot) {
+        try {
+          this.currentOneShot.stop()
+          this.currentOneShot.disconnect()
+        } catch {}
+        this.currentOneShot = null
+      }
     }
   }
 
@@ -127,6 +140,13 @@ class SoundManager {
         if (this.audioContext.state === 'suspended') {
           this.audioContext.resume().catch(() => {})
         }
+        if (this.currentOneShot) {
+          try {
+            this.currentOneShot.stop()
+            this.currentOneShot.disconnect()
+          } catch {}
+          this.currentOneShot = null
+        }
         const source = this.audioContext.createBufferSource()
         source.buffer = buffer
         source.loop = false
@@ -134,7 +154,13 @@ class SoundManager {
         gainNode.gain.setValueAtTime(volume, this.audioContext.currentTime)
         source.connect(gainNode)
         gainNode.connect(this.audioContext.destination)
+        source.onended = () => {
+          if (this.currentOneShot === source) {
+            this.currentOneShot = null
+          }
+        }
         source.start(0)
+        this.currentOneShot = source
         return
       } catch {}
     }
@@ -160,6 +186,11 @@ class SoundManager {
   ) {
     if (this.isMuted || typeof window === 'undefined') return
     if (this.isPlaying) return
+
+    if (this.stopTimer) {
+      clearTimeout(this.stopTimer)
+      this.stopTimer = null
+    }
 
     this.initContext()
 
@@ -234,55 +265,52 @@ class SoundManager {
 
   /**
    * Stops the sound when the stroke ends (pointer up/cancel/leave).
-   * Ensures at least 180ms minimum duration so quick taps produce a satisfying sound.
    */
   public stopDrawingSound(fadeOut: boolean = true) {
+    if (this.stopTimer) {
+      clearTimeout(this.stopTimer)
+      this.stopTimer = null
+    }
+
     if (!this.isPlaying) return
     this.isPlaying = false
 
-    const elapsed = Date.now() - this.strokeStartTime
-    const minDuration = 180 // At least 180ms to be clearly audible
-    const remainingTime = Math.max(0, minDuration - elapsed)
-
-    const doStop = () => {
-      // Stop fallback audio if active
-      if (this.fallbackAudio) {
-        try {
-          this.fallbackAudio.pause()
-          this.fallbackAudio.currentTime = 0
-          this.fallbackAudio = null
-        } catch {}
-      }
-
-      const source = this.currentSource
-      const gainNode = this.currentGainNode
-      this.currentSource = null
-      this.currentGainNode = null
-
-      if (!source || !this.audioContext) return
-
+    // Stop fallback audio if active
+    if (this.fallbackAudio) {
       try {
-        if (fadeOut && gainNode && this.audioContext.state === 'running') {
-          const now = this.audioContext.currentTime
-          gainNode.gain.setValueAtTime(gainNode.gain.value, now)
-          gainNode.gain.linearRampToValueAtTime(0.001, now + 0.05)
-          setTimeout(() => {
-            try {
-              source.stop()
-              source.disconnect()
-            } catch {}
-          }, 60)
-        } else {
-          source.stop()
-          source.disconnect()
-        }
+        this.fallbackAudio.pause()
+        this.fallbackAudio.currentTime = 0
+        this.fallbackAudio = null
       } catch {}
     }
 
-    if (remainingTime > 0 && fadeOut) {
-      setTimeout(doStop, remainingTime)
-    } else {
-      doStop()
+    const source = this.currentSource
+    const gainNode = this.currentGainNode
+    this.currentSource = null
+    this.currentGainNode = null
+
+    if (!source || !this.audioContext) return
+
+    try {
+      if (fadeOut && gainNode && this.audioContext.state === 'running') {
+        const now = this.audioContext.currentTime
+        gainNode.gain.setValueAtTime(gainNode.gain.value, now)
+        gainNode.gain.linearRampToValueAtTime(0.001, now + 0.04)
+        setTimeout(() => {
+          try {
+            source.stop()
+            source.disconnect()
+          } catch {}
+        }, 50)
+      } else {
+        source.stop()
+        source.disconnect()
+      }
+    } catch {
+      try {
+        source.stop()
+        source.disconnect()
+      } catch {}
     }
   }
 }

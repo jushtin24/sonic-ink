@@ -174,7 +174,7 @@ interface PdfPageViewProps {
   onCanvasClick: (e: React.MouseEvent<HTMLCanvasElement>, pageNumber: number) => void
   onEditText: (pageNumber: number, textId: string, currentText: string, currentItem?: TextAnnotation) => void
   onDeleteText: (pageNumber: number, textId: string) => void
-  onTextLayerPointerDown: () => void
+  onTextLayerPointerDown: (e?: React.PointerEvent<HTMLDivElement> | React.MouseEvent<HTMLDivElement>) => void
   onVisible?: (pageNumber: number) => void
   scrollContainerRef?: React.RefObject<HTMLDivElement | null>
 }
@@ -514,15 +514,17 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
   useEffect(() => {
     soundManager.preloadSounds().catch(() => {})
     return () => {
+      isSelectingHighlightRef.current = false
       soundManager.stopDrawingSound(false)
     }
   }, [])
 
-  // Stop any active drawing sound when tool changes
+  // Stop any active drawing sound when tool or highlighter mode changes
   useEffect(() => {
+    isSelectingHighlightRef.current = false
     soundManager.stopDrawingSound(false)
     soundManager.unlockAudio()
-  }, [currentTool])
+  }, [currentTool, highlighterMode])
 
   // Handle browser beforeunload warning when isDirty
   useEffect(() => {
@@ -693,8 +695,11 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
   }
 
   // Pointer down on text layer (starts audio & selection mode)
-  const handleTextLayerPointerDown = () => {
+  const handleTextLayerPointerDown = (
+    e?: React.PointerEvent<HTMLDivElement> | React.MouseEvent<HTMLDivElement>
+  ) => {
     if (currentTool !== 'highlighter' || highlighterMode !== 'text') return
+    if (e && 'button' in e && e.button !== 0) return // Only primary (left) button
     soundManager.unlockAudio()
     isSelectingHighlightRef.current = true
     soundManager.startDrawingSound('highlighter', highlighterColor)
@@ -793,13 +798,25 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
         : [...annotations, updatedPage]
 
       updateAnnotationsState(nextAnnotations)
-      soundManager.playOneShot('highlighter', highlighterColor)
       selection.removeAllRanges()
     }
 
+    const handleWindowBlur = () => {
+      if (isSelectingHighlightRef.current) {
+        isSelectingHighlightRef.current = false
+        soundManager.stopDrawingSound(false)
+      }
+    }
+
     window.addEventListener('pointerup', handleGlobalPointerUp)
+    window.addEventListener('mouseup', handleGlobalPointerUp)
+    window.addEventListener('touchend', handleGlobalPointerUp)
+    window.addEventListener('blur', handleWindowBlur)
     return () => {
       window.removeEventListener('pointerup', handleGlobalPointerUp)
+      window.removeEventListener('mouseup', handleGlobalPointerUp)
+      window.removeEventListener('touchend', handleGlobalPointerUp)
+      window.removeEventListener('blur', handleWindowBlur)
     }
   }, [
     currentTool,
@@ -1292,11 +1309,9 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
     soundManager.setMuted(nextMuted)
   }
 
-  // Handle color change with instant preview sound
+  // Handle color change
   const handleHighlighterColorChange = (color: HighlighterColor) => {
     setHighlighterColor(color)
-    soundManager.unlockAudio()
-    soundManager.playOneShot('highlighter', color)
   }
 
   // Zoom Fit to Width
