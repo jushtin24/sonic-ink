@@ -16,8 +16,6 @@ import {
   ZoomIn,
   ZoomOut,
   Maximize2,
-  Volume2,
-  VolumeX,
   ChevronLeft,
   ChevronRight,
   RotateCcw,
@@ -54,13 +52,11 @@ export function DesktopToolbar({
   onUndo,
   onRedo,
   onClearPage,
-  isMuted,
-  onToggleMute,
 }: AnnotatorToolbarProps) {
   return (
-    <div className="hidden md:flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-background/95 p-2 shadow-sm backdrop-blur-md">
+    <div className="hidden xl:flex flex-nowrap items-center justify-center gap-2 rounded-xl border bg-background/95 p-2 shadow-sm backdrop-blur-md overflow-x-auto">
       {/* Primary Tools */}
-      <div className="flex items-center gap-1">
+      <div className="flex items-center gap-1 shrink-0">
         <Button
           variant={currentTool === 'select' ? 'default' : 'ghost'}
           size="sm"
@@ -69,7 +65,7 @@ export function DesktopToolbar({
           title="Pan & Scroll mode (touch navigation without drawing)"
         >
           <Hand className="size-4" />
-          <span className="hidden lg:inline text-xs">Pan</span>
+          <span className="hidden 2xl:inline text-xs">Pan</span>
         </Button>
         <Button
           variant={currentTool === 'highlighter' ? 'default' : 'ghost'}
@@ -79,7 +75,7 @@ export function DesktopToolbar({
           title="Highlighter (plays Minecraft sound)"
         >
           <Highlighter className="size-4" />
-          <span className="hidden lg:inline text-xs">Highlighter</span>
+          <span className="hidden 2xl:inline text-xs">Highlighter</span>
         </Button>
         <Button
           variant={currentTool === 'pen' ? 'default' : 'ghost'}
@@ -89,7 +85,7 @@ export function DesktopToolbar({
           title="Pen Tool (Sand sound - custom color)"
         >
           <PenTool className="size-4" />
-          <span className="hidden lg:inline text-xs">Pen</span>
+          <span className="hidden 2xl:inline text-xs">Pen</span>
         </Button>
         <Button
           variant={currentTool === 'text' ? 'default' : 'ghost'}
@@ -99,7 +95,7 @@ export function DesktopToolbar({
           title="Text Note Tool"
         >
           <Type className="size-4" />
-          <span className="hidden lg:inline text-xs">Text</span>
+          <span className="hidden 2xl:inline text-xs">Text</span>
         </Button>
         <Button
           variant={currentTool === 'eraser' ? 'default' : 'ghost'}
@@ -109,32 +105,34 @@ export function DesktopToolbar({
           title="Eraser"
         >
           <Eraser className="size-4" />
-          <span className="hidden lg:inline text-xs">Eraser</span>
+          <span className="hidden 2xl:inline text-xs">Eraser</span>
         </Button>
       </div>
 
-      <Separator orientation="vertical" className="h-6" />
+      <Separator orientation="vertical" className="h-6 shrink-0" />
 
-      <DesktopToolOptions
-        currentTool={currentTool}
-        highlighterColor={highlighterColor}
-        onHighlighterColorChange={onHighlighterColorChange}
-        highlighterMode={highlighterMode}
-        onHighlighterModeChange={onHighlighterModeChange}
-        penColor={penColor}
-        onPenColorChange={onPenColorChange}
-        penWidth={penWidth}
-        onPenWidthChange={onPenWidthChange}
-        textSize={textSize}
-        onTextSizeChange={onTextSizeChange}
-        textColor={textColor}
-        onTextColorChange={onTextColorChange}
-      />
+      <div className="shrink-0">
+        <DesktopToolOptions
+          currentTool={currentTool}
+          highlighterColor={highlighterColor}
+          onHighlighterColorChange={onHighlighterColorChange}
+          highlighterMode={highlighterMode}
+          onHighlighterModeChange={onHighlighterModeChange}
+          penColor={penColor}
+          onPenColorChange={onPenColorChange}
+          penWidth={penWidth}
+          onPenWidthChange={onPenWidthChange}
+          textSize={textSize}
+          onTextSizeChange={onTextSizeChange}
+          textColor={textColor}
+          onTextColorChange={onTextColorChange}
+        />
+      </div>
 
-      <Separator orientation="vertical" className="h-6" />
+      <Separator orientation="vertical" className="h-6 shrink-0" />
 
       {/* Undo, Redo, Clear */}
-      <div className="flex items-center gap-1">
+      <div className="flex items-center gap-1 shrink-0">
         <Button variant="ghost" size="icon-xs" onClick={onUndo} disabled={!canUndo} title="Undo">
           <Undo2 className="size-4" />
         </Button>
@@ -152,10 +150,10 @@ export function DesktopToolbar({
         </Button>
       </div>
 
-      <Separator orientation="vertical" className="h-6" />
+      <Separator orientation="vertical" className="h-6 shrink-0" />
 
       {/* Pagination & View Mode Controls */}
-      <div className="flex items-center gap-1">
+      <div className="flex items-center gap-1 shrink-0">
         <Button
           variant="ghost"
           size="icon-xs"
@@ -218,10 +216,10 @@ export function DesktopToolbar({
         )}
       </div>
 
-      <Separator orientation="vertical" className="h-6" />
+      <Separator orientation="vertical" className="h-6 shrink-0" />
 
       {/* Zoom and Sound Controls */}
-      <div className="flex items-center gap-1.5">
+      <div className="flex items-center gap-1.5 shrink-0">
         <Button
           variant="ghost"
           size="icon-xs"
@@ -277,18 +275,6 @@ export function DesktopToolbar({
             <span className="sr-only">Fit to Full Width</span>
           </Button>
         )}
-
-        <Separator orientation="vertical" className="h-4 mx-0.5" />
-
-        <Button
-          variant={isMuted ? 'ghost' : 'outline'}
-          size="icon-xs"
-          onClick={onToggleMute}
-          title={isMuted ? 'Unmute Sound Effects' : 'Mute Sound Effects'}
-          className={!isMuted ? 'text-primary' : 'text-muted-foreground'}
-        >
-          {isMuted ? <VolumeX className="size-4" /> : <Volume2 className="size-4" />}
-        </Button>
       </div>
     </div>
   )

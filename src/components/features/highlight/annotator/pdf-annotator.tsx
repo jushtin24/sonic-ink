@@ -22,7 +22,7 @@ import { usePdfDrawing } from './use-pdf-drawing'
 import { PdfViewport } from './pdf-viewport'
 import { AnnotatorHeader } from './annotator-header'
 import { AnnotatorDialogs, TextNoteModalState } from './annotator-dialogs'
-import { AnnotatorToolbar } from './toolbar/annotator-toolbar'
+import { AnnotatorToolbar, AnnotatorToolbarProps } from './toolbar/annotator-toolbar'
 
 interface PdfAnnotatorProps {
   document: HighlightDocument
@@ -44,6 +44,7 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
   const [textSize, setTextSize] = useState<number>(18)
   const [textColor, setTextColor] = useState<string>('#000000')
   const [isMuted, setIsMuted] = useState<boolean>(false)
+  const [volume, setVolume] = useState<number>(50)
 
   // Modals & Transitions
   const [noteModal, setNoteModal] = useState<TextNoteModalState | null>(null)
@@ -181,6 +182,60 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
     const nextMuted = !isMuted
     setIsMuted(nextMuted)
     soundManager.setMuted(nextMuted)
+    if (!nextMuted) {
+      if (volume === 0) {
+        setVolume(50)
+        soundManager.setVolume(50)
+        soundManager.playVolumePreview(50)
+      } else {
+        soundManager.playVolumePreview(volume)
+      }
+    }
+  }
+
+  const handleVolumeChange = (newVolume: number) => {
+    setVolume(newVolume)
+    soundManager.setVolume(newVolume)
+    if (newVolume > 0 && isMuted) {
+      setIsMuted(false)
+      soundManager.setMuted(false)
+    } else if (newVolume === 0 && !isMuted) {
+      setIsMuted(true)
+      soundManager.setMuted(true)
+    }
+    soundManager.playVolumePreview(newVolume)
+  }
+
+  const toolbarProps: AnnotatorToolbarProps = {
+    currentTool,
+    onToolChange: setCurrentTool,
+    highlighterColor,
+    onHighlighterColorChange: setHighlighterColor,
+    highlighterMode,
+    onHighlighterModeChange: setHighlighterMode,
+    penColor,
+    onPenColorChange: setPenColor,
+    penWidth,
+    onPenWidthChange: setPenWidth,
+    textSize,
+    onTextSizeChange: setTextSize,
+    textColor,
+    onTextColorChange: setTextColor,
+    currentPage,
+    numPages,
+    onPageChange: handlePageChange,
+    viewMode,
+    onViewModeChange: setViewMode,
+    zoom,
+    onZoomChange: setZoom,
+    onZoomFitWidth: handleZoomFitWidth,
+    canUndo,
+    canRedo,
+    onUndo: handleUndo,
+    onRedo: handleRedo,
+    onClearPage: handleClearPage,
+    isMuted,
+    onToggleMute: handleToggleMute,
   }
 
   return (
@@ -205,40 +260,15 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
         viewMode={viewMode}
         onToggleViewMode={() => setViewMode(viewMode === 'continuous' ? 'single' : 'continuous')}
         onClearPage={handleClearPage}
+        isMuted={isMuted}
+        volume={volume}
+        onToggleMute={handleToggleMute}
+        onVolumeChange={handleVolumeChange}
       />
 
-      <div className="z-20 w-full max-w-full min-w-0 shrink-0">
-        <AnnotatorToolbar
-          currentTool={currentTool}
-          onToolChange={setCurrentTool}
-          highlighterColor={highlighterColor}
-          onHighlighterColorChange={setHighlighterColor}
-          highlighterMode={highlighterMode}
-          onHighlighterModeChange={setHighlighterMode}
-          penColor={penColor}
-          onPenColorChange={setPenColor}
-          penWidth={penWidth}
-          onPenWidthChange={setPenWidth}
-          textSize={textSize}
-          onTextSizeChange={setTextSize}
-          textColor={textColor}
-          onTextColorChange={setTextColor}
-          currentPage={currentPage}
-          numPages={numPages}
-          onPageChange={handlePageChange}
-          viewMode={viewMode}
-          onViewModeChange={setViewMode}
-          zoom={zoom}
-          onZoomChange={setZoom}
-          onZoomFitWidth={handleZoomFitWidth}
-          canUndo={canUndo}
-          canRedo={canRedo}
-          onUndo={handleUndo}
-          onRedo={handleRedo}
-          onClearPage={handleClearPage}
-          isMuted={isMuted}
-          onToggleMute={handleToggleMute}
-        />
+      {/* Desktop Toolbar - docked at top for xl+ screens */}
+      <div className="z-20 w-full max-w-full min-w-0 shrink-0 hidden xl:block">
+        <AnnotatorToolbar variant="desktop" {...toolbarProps} />
       </div>
 
       <PdfViewport
@@ -264,6 +294,11 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
         onTextLayerPointerDown={handleTextLayerPointerDown}
         onPageVisible={handlePageVisible}
       />
+
+      {/* Mobile Toolbar - docked at bottom for screens < xl */}
+      <div className="z-20 w-full max-w-full min-w-0 shrink-0 block xl:hidden">
+        <AnnotatorToolbar variant="mobile" {...toolbarProps} />
+      </div>
 
       <AnnotatorDialogs
         docTitle={doc.title}

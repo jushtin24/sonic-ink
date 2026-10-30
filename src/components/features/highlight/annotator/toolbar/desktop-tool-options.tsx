@@ -43,7 +43,7 @@ export function DesktopToolOptions({
   onTextColorChange,
 }: DesktopToolOptionsProps) {
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex items-center gap-2 shrink-0 flex-nowrap">
       {currentTool === 'select' && (
         <div className="flex items-center gap-1.5 text-xs text-muted-foreground px-2 py-1 bg-muted/40 rounded-lg">
           <Hand className="size-3.5 text-primary" />

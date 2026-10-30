@@ -10,6 +10,7 @@ import { DesktopToolbar } from './desktop-toolbar'
 import { MobileToolbar } from './mobile-toolbar'
 
 export interface AnnotatorToolbarProps {
+  variant?: 'desktop' | 'mobile' | 'both'
   currentTool: ToolType
   onToolChange: (tool: ToolType) => void
 
@@ -51,11 +52,20 @@ export interface AnnotatorToolbarProps {
   onClearPage: () => void
 
   // Audio
-  isMuted: boolean
-  onToggleMute: () => void
+  isMuted?: boolean
+  onToggleMute?: () => void
 }
 
-export function AnnotatorToolbar(props: AnnotatorToolbarProps) {
+export function AnnotatorToolbar({
+  variant = 'both',
+  ...props
+}: AnnotatorToolbarProps) {
+  if (variant === 'desktop') {
+    return <DesktopToolbar {...props} />
+  }
+  if (variant === 'mobile') {
+    return <MobileToolbar {...props} />
+  }
   return (
     <>
       <DesktopToolbar {...props} />
@@ -63,4 +73,6 @@ export function AnnotatorToolbar(props: AnnotatorToolbarProps) {
     </>
   )
 }
+
+export { DesktopToolbar, MobileToolbar }
 

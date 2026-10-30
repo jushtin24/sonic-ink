@@ -6,6 +6,8 @@ class SoundManager {
   private audioBuffers: Map<string, AudioBuffer> = new Map()
   private audioElements: Map<string, HTMLAudioElement> = new Map()
   private isMuted: boolean = false
+  private volume: number = 50 // 0 to 100, default 50%
+  private lastPreviewTime: number = 0
   private currentSource: AudioBufferSourceNode | null = null
   private currentGainNode: GainNode | null = null
   private fallbackAudio: HTMLAudioElement | null = null
@@ -104,13 +106,115 @@ class SoundManager {
     return this.isMuted
   }
 
+  public setVolume(volume: number) {
+    this.volume = Math.max(0, Math.min(100, volume))
+    if (this.volume === 0) {
+      this.isMuted = true
+    } else if (this.isMuted && this.volume > 0) {
+      this.isMuted = false
+    }
+
+    const currentGain = this.getEffectiveGain()
+    if (this.currentGainNode && this.audioContext && this.audioContext.state === 'running') {
+      try {
+        this.currentGainNode.gain.setValueAtTime(currentGain, this.audioContext.currentTime)
+      } catch {}
+    }
+    if (this.fallbackAudio) {
+      try {
+        this.fallbackAudio.volume = Math.min(1.0, Math.max(0, currentGain))
+      } catch {}
+    }
+  }
+
+  public getVolume(): number {
+    return this.volume
+  }
+
+  public getEffectiveGain(customVol?: number): number {
+    if (this.isMuted) return 0
+    const vol = customVol !== undefined ? customVol : this.volume
+    // 50% is the baseline default volume (equivalent to previous 0.8)
+    return Math.max(0, (vol / 50) * 0.8)
+  }
+
+  public playVolumePreview(volumeLevel?: number) {
+    if (typeof window === 'undefined') return
+    const vol = volumeLevel !== undefined ? volumeLevel : this.volume
+    if (vol <= 0 || this.isMuted) return
+
+    const now = Date.now()
+    if (now - this.lastPreviewTime < 100) return
+    this.lastPreviewTime = now
+
+    this.initContext()
+    const targetGain = Math.max(0.01, (vol / 50) * 0.8)
+
+    const buffer = this.audioBuffers.get(PEN_SOUND)
+    if (buffer && this.audioContext) {
+      try {
+        if (this.audioContext.state === 'suspended') {
+          this.audioContext.resume().catch(() => {})
+        }
+        if (this.currentOneShot) {
+          try {
+            this.currentOneShot.stop()
+            this.currentOneShot.disconnect()
+          } catch {}
+          this.currentOneShot = null
+        }
+        const source = this.audioContext.createBufferSource()
+        source.buffer = buffer
+        source.loop = false
+        const gainNode = this.audioContext.createGain()
+        gainNode.gain.setValueAtTime(targetGain, this.audioContext.currentTime)
+        gainNode.gain.setValueAtTime(targetGain, this.audioContext.currentTime + 0.14)
+        gainNode.gain.linearRampToValueAtTime(0.001, this.audioContext.currentTime + 0.24)
+
+        source.connect(gainNode)
+        gainNode.connect(this.audioContext.destination)
+        source.start(0)
+        this.currentOneShot = source
+
+        setTimeout(() => {
+          try {
+            source.stop()
+            source.disconnect()
+          } catch {}
+          if (this.currentOneShot === source) {
+            this.currentOneShot = null
+          }
+        }, 250)
+        return
+      } catch {}
+    }
+
+    const fallback = this.audioElements.get(PEN_SOUND)
+    if (fallback) {
+      try {
+        const clone = fallback.cloneNode() as HTMLAudioElement
+        clone.volume = Math.min(1.0, Math.max(0, targetGain))
+        clone.play().catch(() => {})
+        setTimeout(() => {
+          try {
+            clone.pause()
+          } catch {}
+        }, 240)
+      } catch {}
+    }
+  }
+
   public playOneShot(
     tool: 'highlighter' | 'pen',
     highlighterColor: HighlighterColor = 'yellow',
-    volume: number = 0.8
+    customVolume?: number
   ) {
     if (this.isMuted || typeof window === 'undefined') return
     this.initContext()
+
+    const targetGain =
+      customVolume !== undefined ? customVolume : this.getEffectiveGain()
+    if (targetGain <= 0) return
 
     const soundUrl =
       tool === 'highlighter'
@@ -134,7 +238,7 @@ class SoundManager {
         source.buffer = buffer
         source.loop = false
         const gainNode = this.audioContext.createGain()
-        gainNode.gain.setValueAtTime(volume, this.audioContext.currentTime)
+        gainNode.gain.setValueAtTime(targetGain, this.audioContext.currentTime)
         source.connect(gainNode)
         gainNode.connect(this.audioContext.destination)
         source.onended = () => {
@@ -152,7 +256,7 @@ class SoundManager {
     if (fallback) {
       try {
         const clone = fallback.cloneNode() as HTMLAudioElement
-        clone.volume = volume
+        clone.volume = Math.min(1.0, Math.max(0, targetGain))
         clone.play().catch(() => {})
       } catch {}
     }
@@ -180,6 +284,9 @@ class SoundManager {
     this.strokeStartTime = Date.now()
 
     const buffer = this.audioBuffers.get(soundUrl)
+    const effectiveGain = this.getEffectiveGain()
+    if (effectiveGain <= 0) return
+
     if (buffer && this.audioContext) {
       try {
         if (this.audioContext.state === 'suspended') {
@@ -191,7 +298,7 @@ class SoundManager {
         source.playbackRate.value = 1.0
 
         const gainNode = this.audioContext.createGain()
-        gainNode.gain.setValueAtTime(0.8, this.audioContext.currentTime)
+        gainNode.gain.setValueAtTime(effectiveGain, this.audioContext.currentTime)
 
         source.connect(gainNode)
         gainNode.connect(this.audioContext.destination)
@@ -226,7 +333,7 @@ class SoundManager {
       }
       const preloaded = this.audioElements.get(soundUrl)
       const audio = preloaded ? (preloaded.cloneNode() as HTMLAudioElement) : new Audio(soundUrl)
-      audio.volume = 0.8
+      audio.volume = Math.min(1.0, Math.max(0, effectiveGain))
       audio.loop = true
       audio.play().catch(() => {})
       this.fallbackAudio = audio

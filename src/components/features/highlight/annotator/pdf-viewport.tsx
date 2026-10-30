@@ -75,7 +75,7 @@ export function PdfViewport({
   return (
     <div
       ref={containerRef}
-      className="relative flex-1 min-h-0 w-full max-w-full min-w-0 overflow-auto rounded-xl border bg-muted/20 p-2 sm:p-4 pb-28 md:p-8 md:pb-8 flex touch-pan-x touch-pan-y"
+      className="relative flex-1 min-h-0 w-full max-w-full min-w-0 overflow-auto rounded-xl border bg-muted/20 p-2 sm:p-4 md:p-8 flex touch-pan-x touch-pan-y"
     >
       {/* Scoped CSS for PDF Text Layer */}
       <style>{`

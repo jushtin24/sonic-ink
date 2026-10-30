@@ -3,6 +3,7 @@
 import * as React from 'react'
 import { Button } from '@/src/components/ui/button'
 import { Input } from '@/src/components/ui/input'
+import { Slider } from '@/src/components/ui/slider'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -23,6 +24,9 @@ import {
   FileText,
   ScrollText,
   RotateCcw,
+  Volume2,
+  Volume1,
+  VolumeX,
 } from 'lucide-react'
 
 interface AnnotatorHeaderProps {
@@ -45,6 +49,10 @@ interface AnnotatorHeaderProps {
   viewMode: 'single' | 'continuous'
   onToggleViewMode: () => void
   onClearPage: () => void
+  isMuted: boolean
+  volume: number
+  onToggleMute: () => void
+  onVolumeChange: (volume: number) => void
 }
 
 export function AnnotatorHeader({
@@ -67,6 +75,10 @@ export function AnnotatorHeader({
   viewMode,
   onToggleViewMode,
   onClearPage,
+  isMuted,
+  volume,
+  onToggleMute,
+  onVolumeChange,
 }: AnnotatorHeaderProps) {
   return (
     <div className="flex items-center justify-between gap-2 border-b pb-2 shrink-0">
@@ -129,8 +141,71 @@ export function AnnotatorHeader({
         </div>
       </div>
 
-      {/* Action Buttons: Save, Download, More (Mobile) / Delete */}
+      {/* Action Buttons: Sound Volume, Save, Download, More (Mobile) / Delete */}
       <div className="flex items-center gap-1.5">
+        {/* Sound Volume Dropdown */}
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="size-8 text-muted-foreground hover:text-foreground"
+                title={`Sound volume: ${isMuted || volume === 0 ? 'Muted' : `${Math.round(volume)}%`}`}
+              />
+            }
+          >
+            {isMuted || volume === 0 ? (
+              <VolumeX className="size-4 text-muted-foreground" />
+            ) : volume < 50 ? (
+              <Volume1 className="size-4 text-foreground" />
+            ) : (
+              <Volume2 className="size-4 text-foreground" />
+            )}
+            <span className="sr-only">Sound volume</span>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-56 p-3 shadow-lg">
+            <div className="flex flex-col gap-2.5">
+              <div className="flex items-center justify-between text-xs font-semibold">
+                <span>Sound Volume</span>
+                <span className="tabular-nums text-muted-foreground">
+                  {isMuted || volume === 0 ? 'Muted' : `${Math.round(volume)}%`}
+                </span>
+              </div>
+              <div className="flex items-center gap-2.5">
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  onClick={onToggleMute}
+                  title={isMuted ? 'Unmute' : 'Mute'}
+                  className="size-6 shrink-0 text-muted-foreground hover:text-foreground"
+                >
+                  {isMuted || volume === 0 ? (
+                    <VolumeX className="size-3.5" />
+                  ) : (
+                    <Volume2 className="size-3.5" />
+                  )}
+                </Button>
+                <div className="flex-1" onKeyDown={(e) => e.stopPropagation()}>
+                  <Slider
+                    min={0}
+                    max={100}
+                    step={1}
+                    value={[isMuted ? 0 : volume]}
+                    onValueChange={(val) => {
+                      const num = Array.isArray(val) ? val[0] : val
+                      if (typeof num === 'number' && !isNaN(num)) {
+                        onVolumeChange(num)
+                      }
+                    }}
+                    aria-label="Sound volume slider"
+                  />
+                </div>
+              </div>
+            </div>
+          </DropdownMenuContent>
+        </DropdownMenu>
+
         {/* Save Button */}
         <Button
           variant={isDirty ? 'default' : 'outline'}

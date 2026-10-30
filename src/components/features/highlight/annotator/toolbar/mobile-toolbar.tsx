@@ -12,8 +12,6 @@ import {
   Eraser,
   Undo2,
   Redo2,
-  Volume2,
-  VolumeX,
   ChevronLeft,
   ChevronRight,
   Hand,
@@ -42,8 +40,6 @@ export function MobileToolbar({
   canRedo,
   onUndo,
   onRedo,
-  isMuted,
-  onToggleMute,
 }: AnnotatorToolbarProps) {
   const [showMobileOptions, setShowMobileOptions] = React.useState(true)
   const [prevTool, setPrevTool] = React.useState(currentTool)
@@ -54,14 +50,22 @@ export function MobileToolbar({
     if (
       currentTool === 'highlighter' ||
       currentTool === 'pen' ||
-      currentTool === 'text'
+      currentTool === 'text' ||
+      currentTool === 'select'
     ) {
       setShowMobileOptions(true)
+    } else {
+      setShowMobileOptions(false)
     }
   }
 
   return (
-    <div className="flex md:hidden fixed bottom-3 inset-x-2 z-40 flex-col items-center gap-1.5 pointer-events-none">
+    <div
+      className="flex xl:hidden w-full shrink-0 flex-col items-center gap-1.5 border-t bg-background/95 p-2 shadow-sm backdrop-blur-md pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+      onPointerDown={(e) => e.stopPropagation()}
+      onTouchStart={(e) => e.stopPropagation()}
+      onClick={(e) => e.stopPropagation()}
+    >
       {showMobileOptions && (
         <MobileToolOptions
           currentTool={currentTool}
@@ -81,13 +85,13 @@ export function MobileToolbar({
         />
       )}
 
-      {/* Primary Bottom Floating Bar */}
-      <div className="pointer-events-auto flex items-center justify-between w-full max-w-sm rounded-2xl border bg-background/95 p-1.5 px-2 shadow-2xl backdrop-blur-md">
+      {/* Primary Docked Bottom Bar (Horizontally scrollable for small screens) */}
+      <div className="flex items-center justify-start xs:justify-between w-full max-w-md overflow-x-auto gap-1 xs:gap-1.5 rounded-xl border bg-card p-1.5 px-2 shadow-2xs [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <Button
           variant={currentTool === 'select' ? 'default' : 'ghost'}
           size="icon"
           onClick={() => onToolChange('select')}
-          className="size-9 rounded-xl"
+          className="size-9 rounded-xl shrink-0"
           title="Pan / Scroll Mode"
         >
           <Hand className="size-4" />
@@ -97,7 +101,7 @@ export function MobileToolbar({
           variant={currentTool === 'highlighter' ? 'default' : 'ghost'}
           size="icon"
           onClick={() => onToolChange('highlighter')}
-          className="size-9 rounded-xl"
+          className="size-9 rounded-xl shrink-0"
           title="Highlighter"
         >
           <Highlighter className="size-4" />
@@ -107,7 +111,7 @@ export function MobileToolbar({
           variant={currentTool === 'pen' ? 'default' : 'ghost'}
           size="icon"
           onClick={() => onToolChange('pen')}
-          className="size-9 rounded-xl"
+          className="size-9 rounded-xl shrink-0"
           title="Pen Tool"
         >
           <PenTool className="size-4" />
@@ -117,7 +121,7 @@ export function MobileToolbar({
           variant={currentTool === 'text' ? 'default' : 'ghost'}
           size="icon"
           onClick={() => onToolChange('text')}
-          className="size-9 rounded-xl"
+          className="size-9 rounded-xl shrink-0"
           title="Text Note"
         >
           <Type className="size-4" />
@@ -127,20 +131,20 @@ export function MobileToolbar({
           variant={currentTool === 'eraser' ? 'default' : 'ghost'}
           size="icon"
           onClick={() => onToolChange('eraser')}
-          className="size-9 rounded-xl"
+          className="size-9 rounded-xl shrink-0"
           title="Eraser"
         >
           <Eraser className="size-4" />
         </Button>
 
-        <Separator orientation="vertical" className="h-5 mx-0.5" />
+        <Separator orientation="vertical" className="h-5 mx-0.5 shrink-0" />
 
         <Button
           variant="ghost"
           size="icon"
           onClick={onUndo}
           disabled={!canUndo}
-          className="size-8 rounded-lg"
+          className="size-8 rounded-lg shrink-0"
           title="Undo"
         >
           <Undo2 className="size-4" />
@@ -151,21 +155,21 @@ export function MobileToolbar({
           size="icon"
           onClick={onRedo}
           disabled={!canRedo}
-          className="size-8 rounded-lg"
+          className="size-8 rounded-lg shrink-0"
           title="Redo"
         >
           <Redo2 className="size-4" />
         </Button>
 
-        <Separator orientation="vertical" className="h-5 mx-0.5" />
+        <Separator orientation="vertical" className="h-5 mx-0.5 shrink-0" />
 
-        <div className="flex items-center gap-0.5">
+        <div className="flex items-center gap-0.5 shrink-0">
           <Button
             variant="ghost"
             size="icon"
             disabled={currentPage <= 1}
             onClick={() => onPageChange(currentPage - 1)}
-            className="size-7 rounded"
+            className="size-7 rounded shrink-0"
           >
             <ChevronLeft className="size-3.5" />
           </Button>
@@ -177,29 +181,11 @@ export function MobileToolbar({
             size="icon"
             disabled={currentPage >= numPages}
             onClick={() => onPageChange(currentPage + 1)}
-            className="size-7 rounded"
+            className="size-7 rounded shrink-0"
           >
             <ChevronRight className="size-3.5" />
           </Button>
         </div>
-
-        <Separator orientation="vertical" className="h-5 mx-0.5" />
-
-        <Button
-          variant={isMuted ? 'ghost' : 'outline'}
-          size="icon"
-          onClick={onToggleMute}
-          className={`size-8 rounded-lg ${
-            !isMuted ? 'text-primary' : 'text-muted-foreground'
-          }`}
-          title={isMuted ? 'Unmute Sound' : 'Mute Sound'}
-        >
-          {isMuted ? (
-            <VolumeX className="size-3.5" />
-          ) : (
-            <Volume2 className="size-3.5" />
-          )}
-        </Button>
       </div>
     </div>
   )

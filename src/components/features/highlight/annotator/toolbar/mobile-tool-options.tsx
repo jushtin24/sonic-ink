@@ -45,8 +45,15 @@ export function MobileToolOptions({
   onTextColorChange,
   onZoomFitWidth,
 }: MobileToolOptionsProps) {
+  if (currentTool === 'eraser') return null
+
   return (
-    <div className="pointer-events-auto flex items-center gap-2 max-w-full overflow-x-auto rounded-full border bg-background/95 px-3 py-1.5 shadow-lg backdrop-blur-md transition-all animate-in fade-in slide-in-from-bottom-2">
+    <div
+      className="flex items-center gap-2 max-w-full overflow-x-auto rounded-full border bg-background/95 px-3 py-1.5 shadow-xs backdrop-blur-md transition-all animate-in fade-in"
+      onPointerDown={(e) => e.stopPropagation()}
+      onTouchStart={(e) => e.stopPropagation()}
+      onClick={(e) => e.stopPropagation()}
+    >
       {currentTool === 'highlighter' && (
         <div className="flex items-center gap-2">
           {onHighlighterModeChange && (
