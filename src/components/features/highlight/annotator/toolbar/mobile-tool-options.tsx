@@ -5,13 +5,20 @@ import {
   ToolType,
   HighlighterColor,
   HighlighterMode,
+  TextNoteStyle,
   HIGHLIGHTER_SOUND_MAP,
 } from '@/src/types/highlight'
 import { Button } from '@/src/components/ui/button'
 import { Separator } from '@/src/components/ui/separator'
+import {
+  ColorPicker,
+  ColorPickerTrigger,
+  ColorPickerContent,
+  ColorPickerSwatch,
+} from '@/src/components/reui/color-picker'
 import { PEN_PRESET_COLORS, TEXT_PRESET_COLORS } from '../annotator-utils'
 import { soundManager } from '../sound-manager'
-import { Maximize2 } from 'lucide-react'
+import { Maximize2, Pipette } from 'lucide-react'
 import { cn } from 'cn'
 
 interface MobileToolOptionsProps {
@@ -28,6 +35,8 @@ interface MobileToolOptionsProps {
   onTextSizeChange: (size: number) => void
   textColor: string
   onTextColorChange: (color: string) => void
+  textStyle?: TextNoteStyle
+  onTextStyleChange?: (style: TextNoteStyle) => void
   onZoomFitWidth?: () => void
 }
 
@@ -45,6 +54,8 @@ export function MobileToolOptions({
   onTextSizeChange,
   textColor,
   onTextColorChange,
+  textStyle = 'pill',
+  onTextStyleChange,
   onZoomFitWidth,
 }: MobileToolOptionsProps) {
   if (currentTool === 'eraser') return null
@@ -144,6 +155,26 @@ export function MobileToolOptions({
                 </button>
               )
             })}
+            <ColorPicker
+              value={penColor}
+              onValueChange={(val) => {
+                if (val) onPenColorChange(val)
+              }}
+              swatches={PEN_PRESET_COLORS}
+            >
+              <ColorPickerTrigger
+                variant="ghost"
+                size="icon-xs"
+                title="Custom pen color picker"
+                className="relative flex size-7 cursor-pointer items-center justify-center rounded-full border border-border p-0 shadow-2xs overflow-hidden transition-transform duration-100 active:scale-90"
+              >
+                <ColorPickerSwatch shape="circle" className="size-full" />
+                <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25">
+                  <Pipette className="size-3 text-white drop-shadow-xs" />
+                </span>
+              </ColorPickerTrigger>
+              <ColorPickerContent align="center" side="top" />
+            </ColorPicker>
           </div>
 
           <Separator orientation="vertical" className="h-4" />
@@ -180,6 +211,38 @@ export function MobileToolOptions({
 
       {currentTool === 'text' && (
         <div className="flex items-center gap-2">
+          {onTextStyleChange && (
+            <>
+              <div className="flex items-center rounded-full bg-muted/60 p-0.5 border text-[11px] font-medium">
+                <button
+                  type="button"
+                  onClick={() => onTextStyleChange('pill')}
+                  className={cn(
+                    'px-2 py-0.5 rounded-full transition-all duration-100 ease-out active:scale-95',
+                    textStyle === 'pill'
+                      ? 'bg-primary text-primary-foreground font-semibold shadow-2xs'
+                      : 'text-muted-foreground'
+                  )}
+                >
+                  Pill
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onTextStyleChange('plain')}
+                  className={cn(
+                    'px-2 py-0.5 rounded-full transition-all duration-100 ease-out active:scale-95',
+                    textStyle === 'plain'
+                      ? 'bg-primary text-primary-foreground font-semibold shadow-2xs'
+                      : 'text-muted-foreground'
+                  )}
+                >
+                  Plain
+                </button>
+              </div>
+              <Separator orientation="vertical" className="h-4" />
+            </>
+          )}
+
           <div className="flex items-center gap-1 bg-background rounded-full p-0.5 border">
             {[14, 18, 24].map((sz) => (
               <button
@@ -201,22 +264,46 @@ export function MobileToolOptions({
           <Separator orientation="vertical" className="h-4" />
 
           <div className="flex items-center gap-1.5">
-            {TEXT_PRESET_COLORS.map((c) => (
-              <button
-                key={c}
-                type="button"
-                onClick={() => onTextColorChange(c)}
-                className={cn(
-                  'flex size-6 items-center justify-center rounded-full transition-transform duration-100 ease-out active:scale-90 shadow-2xs',
-                  textColor === c
-                    ? 'ring-2 ring-primary ring-offset-2 ring-offset-background scale-105'
-                    : 'opacity-85'
-                )}
-                style={{ backgroundColor: c }}
+            {TEXT_PRESET_COLORS.map((c) => {
+              const isSelected = textColor.toLowerCase() === c.toLowerCase()
+              return (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => onTextColorChange(c)}
+                  className={cn(
+                    'flex size-6 items-center justify-center rounded-full transition-transform duration-100 ease-out active:scale-90 shadow-2xs',
+                    isSelected
+                      ? 'ring-2 ring-primary ring-offset-2 ring-offset-background scale-105'
+                      : 'opacity-85'
+                  )}
+                  style={{ backgroundColor: c }}
+                >
+                  {isSelected && <span className="size-1 rounded-full bg-white shadow-xs" />}
+                </button>
+              )
+            })}
+
+            <ColorPicker
+              value={textColor}
+              onValueChange={(val) => {
+                if (val) onTextColorChange(val)
+              }}
+              swatches={TEXT_PRESET_COLORS}
+            >
+              <ColorPickerTrigger
+                variant="ghost"
+                size="icon-xs"
+                title="Custom text color picker"
+                className="relative flex size-6 cursor-pointer items-center justify-center rounded-full border border-border p-0 shadow-2xs overflow-hidden transition-transform duration-100 active:scale-90"
               >
-                {textColor === c && <span className="size-1 rounded-full bg-white shadow-xs" />}
-              </button>
-            ))}
+                <ColorPickerSwatch shape="circle" className="size-full" />
+                <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25">
+                  <Pipette className="size-3 text-white drop-shadow-xs" />
+                </span>
+              </ColorPickerTrigger>
+              <ColorPickerContent align="center" side="top" />
+            </ColorPicker>
           </div>
         </div>
       )}

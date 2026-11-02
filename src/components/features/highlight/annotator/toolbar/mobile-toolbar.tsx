@@ -35,6 +35,8 @@ export function MobileToolbar({
   onTextSizeChange,
   textColor,
   onTextColorChange,
+  textStyle = 'pill',
+  onTextStyleChange,
   currentPage,
   numPages,
   onPageChange,
@@ -86,6 +88,8 @@ export function MobileToolbar({
           onTextSizeChange={onTextSizeChange}
           textColor={textColor}
           onTextColorChange={onTextColorChange}
+          textStyle={textStyle}
+          onTextStyleChange={onTextStyleChange}
           onZoomFitWidth={onZoomFitWidth}
         />
       )}

@@ -105,6 +105,8 @@ export function DesktopToolbar({
   onTextSizeChange,
   textColor,
   onTextColorChange,
+  textStyle = 'pill',
+  onTextStyleChange,
   currentPage,
   numPages,
   onPageChange,
@@ -238,6 +240,8 @@ export function DesktopToolbar({
             onTextSizeChange={onTextSizeChange}
             textColor={textColor}
             onTextColorChange={onTextColorChange}
+            textStyle={textStyle}
+            onTextStyleChange={onTextStyleChange}
           />
         </div>
 

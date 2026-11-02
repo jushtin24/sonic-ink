@@ -33,12 +33,12 @@ export function usePdfDrawing({
   zoom,
   currentPage,
 }: UsePdfDrawingOptions) {
-  const [annotations, setAnnotations] = useState<PageAnnotations[]>(
+  const initialList =
     initialAnnotations && Array.isArray(initialAnnotations) ? initialAnnotations : []
-  )
+  const [annotations, setAnnotations] = useState<PageAnnotations[]>(initialList)
   const [isDirty, setIsDirty] = useState<boolean>(false)
-  const [history, setHistory] = useState<PageAnnotations[][]>([])
-  const [historyIndex, setHistoryIndex] = useState<number>(-1)
+  const [history, setHistory] = useState<PageAnnotations[][]>([initialList])
+  const [historyIndex, setHistoryIndex] = useState<number>(0)
 
   const isDrawingRef = useRef<boolean>(false)
   const activeDrawingPageRef = useRef<number | null>(null)
@@ -109,6 +109,25 @@ export function usePdfDrawing({
     updateAnnotationsState(nextAnnotations)
   }
 
+  const handleMoveText = useCallback(
+    (pageNumber: number, textId: string, newX: number, newY: number) => {
+      const pageData = getPageAnnotations(pageNumber)
+      const target = pageData.texts.find((t) => t.id === textId)
+      if (!target) return
+      if (Math.abs(target.x - newX) < 0.5 && Math.abs(target.y - newY) < 0.5) return
+
+      const updatedTexts = pageData.texts.map((t) =>
+        t.id === textId ? { ...t, x: Math.round(newX * 10) / 10, y: Math.round(newY * 10) / 10 } : t
+      )
+      const nextAnnotations = annotations.some((p) => p.pageNumber === pageNumber)
+        ? annotations.map((p) => (p.pageNumber === pageNumber ? { ...p, texts: updatedTexts } : p))
+        : [...annotations, { pageNumber, strokes: [], texts: updatedTexts }]
+
+      updateAnnotationsState(nextAnnotations)
+    },
+    [annotations, getPageAnnotations, updateAnnotationsState]
+  )
+
   const getCanvasCoords = (
     e: React.PointerEvent<HTMLCanvasElement>,
     canvas: HTMLCanvasElement
@@ -143,9 +162,19 @@ export function usePdfDrawing({
       )
     })
 
-    const filteredTexts = pageData.texts.filter(
-      (t) => Math.hypot(t.x - pt.x, t.y - pt.y) > threshold + 15
-    )
+    const filteredTexts = pageData.texts.filter((t) => {
+      const lines = (t.text || '').split('\n')
+      const maxLineChars = Math.max(1, ...lines.map((l) => l.length))
+      const approxWidth = Math.max(36, maxLineChars * t.fontSize * 0.58 + 16)
+      const approxHeight = Math.max(24, lines.length * t.fontSize * 1.35 + 10)
+      const pad = 10
+      const insideBox =
+        pt.x >= t.x - pad &&
+        pt.x <= t.x + approxWidth + pad &&
+        pt.y >= t.y - pad &&
+        pt.y <= t.y + approxHeight + pad
+      return !insideBox
+    })
 
     if (
       filteredStrokes.length !== pageData.strokes.length ||
@@ -290,6 +319,7 @@ export function usePdfDrawing({
     handleRedo,
     handleClearPage,
     handleDeleteText,
+    handleMoveText,
     handleTextLayerPointerDown,
     handlePointerDown,
     handlePointerMove,

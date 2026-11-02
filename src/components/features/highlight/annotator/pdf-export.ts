@@ -86,12 +86,77 @@ export async function exportAnnotatedPdf({
       ctx.restore()
     })
 
-    // Draw texts
+    // Draw texts (supports multi-line wrapping & Callout Pill / Plain styles)
     pageData.texts.forEach((textItem) => {
       ctx.save()
-      ctx.font = `600 ${textItem.fontSize * scale}px sans-serif`
+      const fontSizePx = textItem.fontSize * scale
+      const lineHeightPx = fontSizePx * 1.35
+      ctx.font = `600 ${fontSizePx}px sans-serif`
+      ctx.textBaseline = 'top'
+
+      const isPill = (textItem.style ?? 'pill') === 'pill'
+      const padX = (isPill ? 8 : 4) * scale
+      const padY = (isPill ? 4 : 2) * scale
+      const startX = textItem.x * scale
+      const startY = textItem.y * scale
+      const maxTextWidth = Math.max(
+        100 * scale,
+        pWidth * scale - startX - padX * 2 - 10 * scale
+      )
+
+      // Word-wrap each paragraph line within maxTextWidth
+      const rawLines = (textItem.text || '').split('\n')
+      const wrappedLines: string[] = []
+
+      for (const rawLine of rawLines) {
+        if (!rawLine) {
+          wrappedLines.push('')
+          continue
+        }
+        const words = rawLine.split(' ')
+        let currentLine = ''
+        for (const word of words) {
+          const testLine = currentLine ? `${currentLine} ${word}` : word
+          if (ctx.measureText(testLine).width > maxTextWidth && currentLine) {
+            wrappedLines.push(currentLine)
+            currentLine = word
+          } else {
+            currentLine = testLine
+          }
+        }
+        if (currentLine) {
+          wrappedLines.push(currentLine)
+        }
+      }
+
+      const maxMeasuredWidth = wrappedLines.reduce(
+        (max, line) => Math.max(max, ctx.measureText(line).width),
+        0
+      )
+      const boxWidth = maxMeasuredWidth + padX * 2
+      const boxHeight = wrappedLines.length * lineHeightPx + padY * 2
+
+      if (isPill) {
+        const radius = 6 * scale
+        ctx.save()
+        ctx.beginPath()
+        if (typeof ctx.roundRect === 'function') {
+          ctx.roundRect(startX, startY, boxWidth, boxHeight, radius)
+        } else {
+          ctx.rect(startX, startY, boxWidth, boxHeight)
+        }
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.94)'
+        ctx.fill()
+        ctx.lineWidth = 1 * scale
+        ctx.strokeStyle = 'rgba(212, 212, 216, 0.85)'
+        ctx.stroke()
+        ctx.restore()
+      }
+
       ctx.fillStyle = textItem.color
-      ctx.fillText(textItem.text, textItem.x * scale, (textItem.y + textItem.fontSize) * scale)
+      wrappedLines.forEach((line, idx) => {
+        ctx.fillText(line, startX + padX, startY + padY + idx * lineHeightPx)
+      })
       ctx.restore()
     })
 

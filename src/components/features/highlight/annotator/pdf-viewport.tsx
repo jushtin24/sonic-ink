@@ -10,6 +10,7 @@ import {
   HighlighterMode,
 } from '@/src/types/highlight'
 import { PdfPageView } from './pdf-page-view'
+import { TextNoteModalState } from './annotator-dialogs'
 import { Button } from '@/src/components/ui/button'
 import { Loader2, AlertCircle } from 'lucide-react'
 
@@ -26,6 +27,9 @@ interface PdfViewportProps {
   currentTool: ToolType
   highlighterColor: HighlighterColor
   highlighterMode: HighlighterMode
+  activeNoteEditor?: TextNoteModalState | null
+  onChangeNoteEditor?: React.Dispatch<React.SetStateAction<TextNoteModalState | null>>
+  onSaveTextNote?: () => void
   getPageAnnotations: (pageNumber: number) => PageAnnotations
   onPointerDown: (e: React.PointerEvent<HTMLCanvasElement>, pageNumber: number) => void
   onPointerMove: (e: React.PointerEvent<HTMLCanvasElement>, pageNumber: number) => void
@@ -38,6 +42,7 @@ interface PdfViewportProps {
     currentItem?: TextAnnotation
   ) => void
   onDeleteText: (pageNumber: number, textId: string) => void
+  onMoveText?: (pageNumber: number, textId: string, newX: number, newY: number) => void
   onTextLayerPointerDown: (
     e?: React.PointerEvent<HTMLDivElement> | React.MouseEvent<HTMLDivElement>
   ) => void
@@ -57,6 +62,9 @@ export function PdfViewport({
   currentTool,
   highlighterColor,
   highlighterMode,
+  activeNoteEditor,
+  onChangeNoteEditor,
+  onSaveTextNote,
   getPageAnnotations,
   onPointerDown,
   onPointerMove,
@@ -64,6 +72,7 @@ export function PdfViewport({
   onCanvasClick,
   onEditText,
   onDeleteText,
+  onMoveText,
   onTextLayerPointerDown,
   onPageVisible,
 }: PdfViewportProps) {
@@ -147,12 +156,16 @@ export function PdfViewport({
                 highlighterColor={highlighterColor}
                 highlighterMode={highlighterMode}
                 isContinuous={viewMode === 'continuous'}
+                activeNoteEditor={activeNoteEditor}
+                onChangeNoteEditor={onChangeNoteEditor}
+                onSaveTextNote={onSaveTextNote}
                 onPointerDown={onPointerDown}
                 onPointerMove={onPointerMove}
                 onPointerUp={onPointerUp}
                 onCanvasClick={onCanvasClick}
                 onEditText={onEditText}
                 onDeleteText={onDeleteText}
+                onMoveText={onMoveText}
                 onTextLayerPointerDown={onTextLayerPointerDown}
                 onVisible={viewMode === 'continuous' ? onPageVisible : undefined}
                 scrollContainerRef={containerRef}

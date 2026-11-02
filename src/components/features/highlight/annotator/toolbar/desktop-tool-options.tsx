@@ -5,12 +5,19 @@ import {
   ToolType,
   HighlighterColor,
   HighlighterMode,
+  TextNoteStyle,
   HIGHLIGHTER_SOUND_MAP,
 } from '@/src/types/highlight'
 import { Separator } from '@/src/components/ui/separator'
+import {
+  ColorPicker,
+  ColorPickerTrigger,
+  ColorPickerContent,
+  ColorPickerSwatch,
+} from '@/src/components/reui/color-picker'
 import { PEN_PRESET_COLORS, TEXT_PRESET_COLORS } from '../annotator-utils'
 import { soundManager } from '../sound-manager'
-import { Hand, Eraser, TextCursor, PencilLine, Pipette } from 'lucide-react'
+import { Hand, Eraser, TextCursor, PencilLine, Pipette, MessageSquare, Type } from 'lucide-react'
 import { cn } from 'cn'
 
 interface DesktopToolOptionsProps {
@@ -27,6 +34,8 @@ interface DesktopToolOptionsProps {
   onTextSizeChange: (size: number) => void
   textColor: string
   onTextColorChange: (color: string) => void
+  textStyle?: TextNoteStyle
+  onTextStyleChange?: (style: TextNoteStyle) => void
 }
 
 export function DesktopToolOptions({
@@ -43,6 +52,8 @@ export function DesktopToolOptions({
   onTextSizeChange,
   textColor,
   onTextColorChange,
+  textStyle = 'pill',
+  onTextStyleChange,
 }: DesktopToolOptionsProps) {
   return (
     <div className="flex items-center gap-2 shrink-0 flex-nowrap">
@@ -154,22 +165,27 @@ export function DesktopToolOptions({
               )
             })}
 
-            {/* Custom Color Picker with pipette indicator */}
-            <label
-              className="relative flex size-6 cursor-pointer items-center justify-center rounded-full border border-border shadow-2xs overflow-hidden transition-transform duration-100 hover:scale-115 active:scale-90"
-              title="Custom color picker"
+            {/* ReUI Color Picker */}
+            <ColorPicker
+              value={penColor}
+              onValueChange={(val) => {
+                if (val) onPenColorChange(val)
+              }}
+              swatches={PEN_PRESET_COLORS}
             >
-              <input
-                type="color"
-                value={penColor}
-                onChange={(e) => onPenColorChange(e.target.value)}
-                className="absolute inset-0 size-8 -translate-x-1 -translate-y-1 cursor-pointer opacity-0"
-              />
-              <span className="size-full" style={{ backgroundColor: penColor }} />
-              <span className="absolute inset-0 flex items-center justify-center bg-black/25 opacity-0 hover:opacity-100 transition-opacity">
-                <Pipette className="size-2.5 text-white" />
-              </span>
-            </label>
+              <ColorPickerTrigger
+                variant="ghost"
+                size="icon-xs"
+                title="Custom pen color picker"
+                className="relative flex size-6 cursor-pointer items-center justify-center rounded-full border border-border p-0 shadow-2xs overflow-hidden transition-transform duration-100 hover:scale-115 active:scale-90"
+              >
+                <ColorPickerSwatch shape="circle" className="size-full" />
+                <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25">
+                  <Pipette className="size-3 text-white drop-shadow-xs" />
+                </span>
+              </ColorPickerTrigger>
+              <ColorPickerContent align="center" />
+            </ColorPicker>
           </div>
 
           <Separator orientation="vertical" className="h-4 mx-0.5" />
@@ -206,6 +222,44 @@ export function DesktopToolOptions({
 
       {currentTool === 'text' && (
         <div className="flex items-center gap-1.5 bg-muted/40 border border-border/40 rounded-xl p-1 shadow-2xs">
+          {/* Note Style Toggle: Callout Pill vs Plain Text */}
+          {onTextStyleChange && (
+            <>
+              <div className="flex items-center rounded-lg bg-background p-0.5 border shadow-2xs text-[11px] font-medium">
+                <button
+                  type="button"
+                  onClick={() => onTextStyleChange('pill')}
+                  title="Callout Pill with background"
+                  className={cn(
+                    'flex items-center gap-1 px-2 py-1 rounded-md transition-all duration-100 ease-out active:scale-95 cursor-pointer',
+                    textStyle === 'pill'
+                      ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+                      : 'text-muted-foreground hover:text-foreground'
+                  )}
+                >
+                  <MessageSquare className="size-3" />
+                  Pill
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onTextStyleChange('plain')}
+                  title="Plain transparent text"
+                  className={cn(
+                    'flex items-center gap-1 px-2 py-1 rounded-md transition-all duration-100 ease-out active:scale-95 cursor-pointer',
+                    textStyle === 'plain'
+                      ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+                      : 'text-muted-foreground hover:text-foreground'
+                  )}
+                >
+                  <Type className="size-3" />
+                  Plain
+                </button>
+              </div>
+
+              <Separator orientation="vertical" className="h-4 mx-0.5" />
+            </>
+          )}
+
           {/* Font Size Selector */}
           <div className="flex items-center gap-1 bg-background rounded-lg p-0.5 border shadow-2xs">
             {[14, 18, 24].map((sz) => (
@@ -228,27 +282,52 @@ export function DesktopToolOptions({
 
           <Separator orientation="vertical" className="h-4 mx-0.5" />
 
-          {/* Text Color Swatches */}
+          {/* Text Color Swatches + Custom Color Picker */}
           <div className="flex items-center gap-1">
-            {TEXT_PRESET_COLORS.map((c) => (
-              <button
-                key={c}
-                type="button"
-                onClick={() => onTextColorChange(c)}
-                title={`Text color: ${c}`}
-                className={cn(
-                  'flex size-5.5 items-center justify-center rounded-full transition-transform duration-100 ease-out hover:scale-115 active:scale-90 cursor-pointer shadow-2xs',
-                  textColor === c
-                    ? 'ring-2 ring-primary ring-offset-2 ring-offset-background scale-105'
-                    : 'opacity-85 hover:opacity-100'
-                )}
-                style={{ backgroundColor: c }}
+            {TEXT_PRESET_COLORS.map((c) => {
+              const isSelected = textColor.toLowerCase() === c.toLowerCase()
+              return (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => onTextColorChange(c)}
+                  title={`Text color: ${c}`}
+                  className={cn(
+                    'flex size-5.5 items-center justify-center rounded-full transition-transform duration-100 ease-out hover:scale-115 active:scale-90 cursor-pointer shadow-2xs',
+                    isSelected
+                      ? 'ring-2 ring-primary ring-offset-2 ring-offset-background scale-105'
+                      : 'opacity-85 hover:opacity-100'
+                  )}
+                  style={{ backgroundColor: c }}
+                >
+                  {isSelected && (
+                    <span className="size-1 rounded-full bg-white shadow-xs" />
+                  )}
+                </button>
+              )
+            })}
+
+            {/* ReUI Color Picker */}
+            <ColorPicker
+              value={textColor}
+              onValueChange={(val) => {
+                if (val) onTextColorChange(val)
+              }}
+              swatches={TEXT_PRESET_COLORS}
+            >
+              <ColorPickerTrigger
+                variant="ghost"
+                size="icon-xs"
+                title="Custom text color picker"
+                className="relative flex size-5.5 cursor-pointer items-center justify-center rounded-full border border-border p-0 shadow-2xs overflow-hidden transition-transform duration-100 hover:scale-115 active:scale-90"
               >
-                {textColor === c && (
-                  <span className="size-1 rounded-full bg-white shadow-xs" />
-                )}
-              </button>
-            ))}
+                <ColorPickerSwatch shape="circle" className="size-full" />
+                <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25">
+                  <Pipette className="size-3 text-white drop-shadow-xs" />
+                </span>
+              </ColorPickerTrigger>
+              <ColorPickerContent align="center" />
+            </ColorPicker>
           </div>
         </div>
       )}

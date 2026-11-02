@@ -31,9 +31,9 @@ src/
     └── annotator/                                   # Individual PDF Viewer & Annotator (/highlight/[fileId])
         ├── pdf-annotator.tsx                        # Top-level orchestrator for the PDF Annotator view
         ├── pdf-viewport.tsx                         # Scrollable PDF container, text-layer CSS & states
-        ├── pdf-page-view.tsx                        # Single PDF page canvas, text layer, stroke canvas & notes
+        ├── pdf-page-view.tsx                        # Single PDF page canvas, text layer, stroke canvas & inline draggable notes
         ├── annotator-header.tsx                     # Top bar: Back guard, rename, Volume slider, Save/Download/Delete & mobile menu
-        ├── annotator-dialogs.tsx                    # Text Note modal, Unsaved Changes modal & Delete modal
+        ├── annotator-dialogs.tsx                    # Unsaved Changes modal & Delete modal
         ├── use-pdf-document.ts                      # Hook: PDF.js loading, worker setup, pagination & view mode
         ├── use-pinch-zoom.ts                        # Hook: 2-finger touch pinch-to-zoom & Fit-to-Width
         ├── use-pdf-drawing.ts                       # Hook: Freehand drawing, eraser, undo/redo & annotations state
@@ -65,7 +65,7 @@ src/
 - **Role:** Central TypeScript definitions and audio-color mapping constants.
 - **Key Exports:**
   - `HighlightDocument`: Database record shape (`id`, `user_id`, `title`, `file_path`, `file_size`, `tags`, `annotations`, timestamps).
-  - `PageAnnotations`, `DrawingStroke`, `TextAnnotation`, `Point`: Data structures stored in the `annotations` JSONB column.
+  - `PageAnnotations`, `DrawingStroke`, `TextAnnotation`, `TextNoteStyle`, `Point`: Data structures stored in the `annotations` JSONB column.
   - `ToolType` (`'select' | 'highlighter' | 'pen' | 'text' | 'eraser'`), `HighlighterColor` (`'yellow' | 'blue' | 'red' | 'green'`), `HighlighterMode` (`'text' | 'freehand'`).
   - `HIGHLIGHTER_SOUND_MAP` & `PEN_SOUND`: Maps each highlighter color and pen tool to its corresponding Minecraft sound effect in `/public/soundEffects/` and hex color.
 
@@ -131,7 +131,7 @@ src/
     1. **Base PDF Canvas (`pdfCanvasRef`)** — Renders the vector PDF page via `page.render()`.
     2. **PDF.js Text Layer (`textLayerRef`)** — Renders selectable text spans via `pdfjsLib.TextLayer` when Highlighter is in `Snap Text` mode.
     3. **Annotation Canvas (`annotCanvasRef`)** — Captures pointer events for freehand highlighting, pen strokes, text note placement, and erasing; redraws saved strokes via `drawStrokesOnCanvas`.
-    4. **Placed Text Notes Overlay** — Renders clickable badges for each `TextAnnotation` on the page.
+    4. **Placed Text Notes & Inline Editor Overlay** — Renders draggable, style-toggleable (`pill` vs `plain`) badges for each `TextAnnotation` on the page and an inline floating editor directly at the clicked coordinates.
   - Uses an `IntersectionObserver` in continuous mode to update `currentPage` as the user scrolls.
 
 ### `annotator-header.tsx`
@@ -139,10 +139,9 @@ src/
 - **What it does:** Renders the Back button (with unsaved changes check), inline document title rename input, pulsing `Unsaved` badge, a Sound Volume `DropdownMenu` (with mute toggle button and `0%`–`100%` volume `Slider` that plays live audio previews), desktop `Save` (`⌘S` tooltip) / `Download PDF` / `Delete` buttons, and a compact mobile overflow `DropdownMenu` containing `Download / Share`, `Fit to Width`, `Single/Continuous View`, `Rename`, `Clear Page Markings`, and `Delete Document`.
 
 ### `annotator-dialogs.tsx`
-- **Role:** Houses the 3 modal dialogs for the PDF Annotator:
-  1. **Text Note Modal (`noteModal`)**: Mobile-friendly dialog for adding or editing a text note with font size (`14px`, `18px`, `24px`) and color pickers.
-  2. **Unsaved Changes Modal (`unsavedLeaveOpen`)**: Prompts the user to `Keep Editing`, `Leave Without Saving`, or `Save & Leave`.
-  3. **Delete Document Modal (`deleteConfirmOpen`)**: Confirms permanent deletion of the PDF.
+- **Role:** Houses the confirmation modal dialogs for the PDF Annotator:
+  1. **Unsaved Changes Modal (`unsavedLeaveOpen`)**: Prompts the user to `Keep Editing`, `Leave Without Saving`, or `Save & Leave`.
+  2. **Delete Document Modal (`deleteConfirmOpen`)**: Confirms permanent deletion of the PDF.
 
 ### `use-pdf-document.ts`
 - **Role:** Custom hook managing PDF.js document lifecycle and navigation.
@@ -194,7 +193,7 @@ src/
 - **Role:** Top docked toolbar displayed on `xl` screens and larger.
 - **What they do:**
   - `desktop-toolbar.tsx` renders the primary tool switcher (`Pan`, `Highlighter`, `Pen`, `Text`, `Eraser`) with keyboard shortcut tooltips (`V`, `H`, `P`, `T`, `E`), Undo/Redo/Clear buttons (`⌘Z`, `⌘⇧Z`), Page navigation + View Mode toggle (`Single Page` vs `Continuous Scroll`), a locally tracked 60fps Zoom slider (`50%`–`300%`) + `Fit to Width` button, and the Audio Mute toggle button.
-  - `desktop-tool-options.tsx` renders the context-sensitive middle section for the active tool (`Snap Text` vs `Freehand` mode toggle, highlighter color swatches with instant sound preview, pen preset swatches with sound preview + custom `<input type="color">` pipette picker + labeled thickness buttons, and text size/color pickers).
+  - `desktop-tool-options.tsx` renders the context-sensitive middle section for the active tool (`Snap Text` vs `Freehand` mode toggle, highlighter color swatches with instant sound preview, pen preset swatches with sound preview + ReUI `ColorPicker` popover + labeled thickness buttons, and text style/size/color pickers with ReUI `ColorPicker`).
 
 ### `mobile-toolbar.tsx` & `mobile-tool-options.tsx`
 - **Role:** Bottom docked toolbar and options pill displayed on screens below `xl`.

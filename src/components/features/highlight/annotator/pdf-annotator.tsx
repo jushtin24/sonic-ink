@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import {
   HighlightDocument,
   TextAnnotation,
+  TextNoteStyle,
   ToolType,
   HighlighterColor,
   HighlighterMode,
@@ -43,6 +44,7 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
   const [penWidth, setPenWidth] = useState<number>(4)
   const [textSize, setTextSize] = useState<number>(18)
   const [textColor, setTextColor] = useState<string>('#000000')
+  const [textStyle, setTextStyle] = useState<TextNoteStyle>('pill')
   const [isMuted, setIsMuted] = useState<boolean>(() => soundManager.getMuted())
   const [volume, setVolume] = useState<number>(() => soundManager.getVolume())
 
@@ -80,7 +82,7 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
   const {
     annotations, isDirty, setIsDirty, canUndo, canRedo,
     getPageAnnotations, updateAnnotationsState, handleUndo, handleRedo,
-    handleClearPage, handleDeleteText, handleTextLayerPointerDown,
+    handleClearPage, handleDeleteText, handleMoveText, handleTextLayerPointerDown,
     handlePointerDown, handlePointerMove, handlePointerUp,
   } = usePdfDrawing({
     initialAnnotations: initialDoc.annotations || [],
@@ -98,31 +100,9 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
     return () => window.removeEventListener('beforeunload', handleBeforeUnload)
   }, [isDirty])
 
-  const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>, pageNumber: number) => {
-    if (currentTool !== 'text') return
-    const rect = e.currentTarget.getBoundingClientRect()
-    setNoteModal({
-      pageNumber, textId: null, text: '',
-      x: (e.clientX - rect.left) / zoom,
-      y: (e.clientY - rect.top) / zoom,
-      color: textColor, fontSize: textSize,
-    })
-  }
-
-  const handleEditText = (
-    pageNumber: number, textId: string, currentVal: string, currentItem?: TextAnnotation
-  ) => {
-    setNoteModal({
-      pageNumber, textId, text: currentVal,
-      x: currentItem?.x ?? 0, y: currentItem?.y ?? 0,
-      color: currentItem?.color ?? textColor,
-      fontSize: currentItem?.fontSize ?? textSize,
-    })
-  }
-
-  const handleSaveTextNote = () => {
+  const handleSaveTextNote = useCallback(() => {
     if (!noteModal) return
-    const { pageNumber, textId, text, x, y, color, fontSize } = noteModal
+    const { pageNumber, textId, text, x, y, color, fontSize, style } = noteModal
     if (!text.trim()) {
       if (textId) handleDeleteText(pageNumber, textId)
       setNoteModal(null)
@@ -132,9 +112,14 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
     const pageData = getPageAnnotations(pageNumber)
     const updatedTexts: TextAnnotation[] = textId
       ? pageData.texts.map((t) =>
-          t.id === textId ? { ...t, text: text.trim(), color, fontSize } : t
+          t.id === textId
+            ? { ...t, x, y, text: text.trim(), color, fontSize, style }
+            : t
         )
-      : [...pageData.texts, { id: crypto.randomUUID(), x, y, text: text.trim(), color, fontSize }]
+      : [
+          ...pageData.texts,
+          { id: crypto.randomUUID(), x, y, text: text.trim(), color, fontSize, style },
+        ]
 
     const nextAnnotations = annotations.some((p) => p.pageNumber === pageNumber)
       ? annotations.map((p) => (p.pageNumber === pageNumber ? { ...p, texts: updatedTexts } : p))
@@ -142,7 +127,63 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
 
     updateAnnotationsState(nextAnnotations)
     setNoteModal(null)
+  }, [noteModal, handleDeleteText, getPageAnnotations, annotations, updateAnnotationsState])
+
+  const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>, pageNumber: number) => {
+    if (noteModal) {
+      if (noteModal.text.trim()) {
+        handleSaveTextNote()
+      } else {
+        setNoteModal(null)
+      }
+      return
+    }
+    if (currentTool !== 'text') return
+    const rect = e.currentTarget.getBoundingClientRect()
+    setNoteModal({
+      pageNumber,
+      textId: null,
+      text: '',
+      x: Math.round(((e.clientX - rect.left) / zoom) * 10) / 10,
+      y: Math.round(((e.clientY - rect.top) / zoom) * 10) / 10,
+      color: textColor,
+      fontSize: textSize,
+      style: textStyle,
+    })
   }
+
+  const handleEditText = (
+    pageNumber: number, textId: string, currentVal: string, currentItem?: TextAnnotation
+  ) => {
+    if (noteModal && noteModal.textId !== textId && noteModal.text.trim()) {
+      handleSaveTextNote()
+    }
+    setNoteModal({
+      pageNumber,
+      textId,
+      text: currentVal,
+      x: currentItem?.x ?? 0,
+      y: currentItem?.y ?? 0,
+      color: currentItem?.color ?? textColor,
+      fontSize: currentItem?.fontSize ?? textSize,
+      style: currentItem?.style ?? textStyle,
+    })
+  }
+
+  const handleTextSizeChange = useCallback((size: number) => {
+    setTextSize(size)
+    setNoteModal((prev) => (prev ? { ...prev, fontSize: size } : null))
+  }, [])
+
+  const handleTextColorChange = useCallback((color: string) => {
+    setTextColor(color)
+    setNoteModal((prev) => (prev ? { ...prev, color } : null))
+  }, [])
+
+  const handleTextStyleChange = useCallback((style: TextNoteStyle) => {
+    setTextStyle(style)
+    setNoteModal((prev) => (prev ? { ...prev, style } : null))
+  }, [])
 
   const handleSave = useCallback(() => {
     startSaveTransition(async () => {
@@ -336,9 +377,11 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
     penWidth,
     onPenWidthChange: setPenWidth,
     textSize,
-    onTextSizeChange: setTextSize,
+    onTextSizeChange: handleTextSizeChange,
     textColor,
-    onTextColorChange: setTextColor,
+    onTextColorChange: handleTextColorChange,
+    textStyle,
+    onTextStyleChange: handleTextStyleChange,
     currentPage,
     numPages,
     onPageChange: handlePageChange,
@@ -402,6 +445,9 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
         currentTool={currentTool}
         highlighterColor={highlighterColor}
         highlighterMode={highlighterMode}
+        activeNoteEditor={noteModal}
+        onChangeNoteEditor={setNoteModal}
+        onSaveTextNote={handleSaveTextNote}
         getPageAnnotations={getPageAnnotations}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
@@ -409,6 +455,7 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
         onCanvasClick={handleCanvasClick}
         onEditText={handleEditText}
         onDeleteText={handleDeleteText}
+        onMoveText={handleMoveText}
         onTextLayerPointerDown={handleTextLayerPointerDown}
         onPageVisible={handlePageVisible}
       />
@@ -420,10 +467,6 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
 
       <AnnotatorDialogs
         docTitle={doc.title}
-        noteModal={noteModal}
-        setNoteModal={setNoteModal}
-        onSaveTextNote={handleSaveTextNote}
-        onDeleteTextNote={handleDeleteText}
         unsavedLeaveOpen={unsavedLeaveOpen}
         setUnsavedLeaveOpen={setUnsavedLeaveOpen}
         onLeaveWithoutSaving={() => {

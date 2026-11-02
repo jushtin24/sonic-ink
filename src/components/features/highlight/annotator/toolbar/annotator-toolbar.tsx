@@ -5,6 +5,7 @@ import {
   ToolType,
   HighlighterColor,
   HighlighterMode,
+  TextNoteStyle,
 } from '@/src/types/highlight'
 import { DesktopToolbar } from './desktop-toolbar'
 import { MobileToolbar } from './mobile-toolbar'
@@ -31,6 +32,8 @@ export interface AnnotatorToolbarProps {
   onTextSizeChange: (size: number) => void
   textColor: string
   onTextColorChange: (color: string) => void
+  textStyle?: TextNoteStyle
+  onTextStyleChange?: (style: TextNoteStyle) => void
 
   // Pagination & View Mode
   currentPage: number
