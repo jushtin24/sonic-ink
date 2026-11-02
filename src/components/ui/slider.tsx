@@ -34,10 +34,10 @@ function Slider({
       thumbAlignment="edge"
       {...props}
     >
-      <SliderPrimitive.Control className="relative flex w-full items-center select-none py-2 cursor-pointer">
+      <SliderPrimitive.Control className="group relative flex w-full items-center select-none py-2 cursor-pointer">
         <SliderPrimitive.Track
           data-slot="slider-track"
-          className="relative h-1.5 w-full grow overflow-hidden rounded-full bg-muted-foreground/20"
+          className="relative h-1.5 group-hover:h-2 transition-[height] duration-150 w-full grow overflow-hidden rounded-full bg-muted-foreground/20"
         >
           <SliderPrimitive.Indicator
             data-slot="slider-range"
@@ -49,7 +49,7 @@ function Slider({
             data-slot="slider-thumb"
             key={index}
             index={index}
-            className="relative block size-3.5 shrink-0 rounded-full border border-ring bg-white ring-ring/50 transition-[color,box-shadow] select-none after:absolute after:-inset-2 hover:ring-3 focus-visible:ring-3 focus-visible:outline-hidden active:ring-3 disabled:pointer-events-none disabled:opacity-50"
+            className="relative block size-4 shrink-0 rounded-full border border-ring bg-white shadow-sm ring-ring/40 transition-transform duration-100 ease-out select-none after:absolute after:-inset-2 cursor-grab active:cursor-grabbing hover:scale-115 active:scale-125 focus-visible:ring-3 focus-visible:outline-hidden active:ring-3 disabled:pointer-events-none disabled:opacity-50"
           />
         ))}
       </SliderPrimitive.Control>

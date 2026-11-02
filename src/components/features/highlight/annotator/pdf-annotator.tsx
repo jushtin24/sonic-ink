@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { useState, useEffect, useTransition } from 'react'
+import { useState, useEffect, useCallback, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import {
   HighlightDocument,
@@ -40,11 +40,27 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
   const [highlighterColor, setHighlighterColor] = useState<HighlighterColor>('yellow')
   const [highlighterMode, setHighlighterMode] = useState<HighlighterMode>('text')
   const [penColor, setPenColor] = useState<string>('#000000')
-  const [penWidth, setPenWidth] = useState<number>(3)
+  const [penWidth, setPenWidth] = useState<number>(4)
   const [textSize, setTextSize] = useState<number>(18)
   const [textColor, setTextColor] = useState<string>('#000000')
-  const [isMuted, setIsMuted] = useState<boolean>(false)
-  const [volume, setVolume] = useState<number>(50)
+  const [isMuted, setIsMuted] = useState<boolean>(() => soundManager.getMuted())
+  const [volume, setVolume] = useState<number>(() => soundManager.getVolume())
+
+  useEffect(() => {
+    soundManager.preloadSounds().catch(() => {})
+
+    const handleUserInteraction = () => {
+      soundManager.unlockAudio()
+    }
+
+    window.addEventListener('pointerdown', handleUserInteraction, { capture: true, passive: true })
+    window.addEventListener('keydown', handleUserInteraction, { capture: true, passive: true })
+
+    return () => {
+      window.removeEventListener('pointerdown', handleUserInteraction, { capture: true })
+      window.removeEventListener('keydown', handleUserInteraction, { capture: true })
+    }
+  }, [])
 
   // Modals & Transitions
   const [noteModal, setNoteModal] = useState<TextNoteModalState | null>(null)
@@ -128,7 +144,7 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
     setNoteModal(null)
   }
 
-  const handleSave = () => {
+  const handleSave = useCallback(() => {
     startSaveTransition(async () => {
       const res = await saveDocumentAnnotations(doc.id, annotations)
       if (res.success) {
@@ -139,7 +155,107 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
         alert(`Error saving document: ${res.error}`)
       }
     })
-  }
+  }, [doc.id, annotations, setIsDirty])
+
+  const handleToolChange = useCallback(
+    (tool: ToolType) => {
+      setCurrentTool(tool)
+      soundManager.unlockAudio()
+      if (tool === 'highlighter') {
+        soundManager.playOneShot('highlighter', highlighterColor)
+      } else if (tool === 'pen') {
+        soundManager.playOneShot('pen')
+      }
+    },
+    [highlighterColor]
+  )
+
+  const handleHighlighterColorChange = useCallback((color: HighlighterColor) => {
+    setHighlighterColor(color)
+    soundManager.unlockAudio()
+    soundManager.playOneShot('highlighter', color)
+  }, [])
+
+  const handlePenColorChange = useCallback((color: string) => {
+    setPenColor(color)
+    soundManager.unlockAudio()
+    soundManager.playOneShot('pen')
+  }, [])
+
+  // Global Keyboard Shortcuts for Snappy Workflow
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null
+      const isInput =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable)
+
+      if (isInput) return
+
+      const isMac =
+        typeof navigator !== 'undefined' &&
+        /Mac|iPod|iPhone|iPad/.test(navigator.platform)
+      const modifier = isMac ? e.metaKey : e.ctrlKey
+
+      // Undo (Cmd/Ctrl+Z) or Redo (Cmd/Ctrl+Shift+Z)
+      if (modifier && e.key.toLowerCase() === 'z') {
+        e.preventDefault()
+        if (e.shiftKey) {
+          if (canRedo) handleRedo()
+        } else {
+          if (canUndo) handleUndo()
+        }
+        return
+      }
+
+      // Redo (Ctrl+Y on Windows)
+      if (modifier && e.key.toLowerCase() === 'y') {
+        e.preventDefault()
+        if (canRedo) handleRedo()
+        return
+      }
+
+      // Save (Cmd+S / Ctrl+S)
+      if (modifier && e.key.toLowerCase() === 's') {
+        e.preventDefault()
+        if (isDirty && !isSaving) {
+          handleSave()
+        }
+        return
+      }
+
+      // Quick Tool Switching (Hotkeys: V, H, P, T, E or 1-5)
+      if (!e.metaKey && !e.ctrlKey && !e.altKey) {
+        switch (e.key.toLowerCase()) {
+          case 'v':
+          case '1':
+            handleToolChange('select')
+            break
+          case 'h':
+          case '2':
+            handleToolChange('highlighter')
+            break
+          case 'p':
+          case '3':
+            handleToolChange('pen')
+            break
+          case 't':
+          case '4':
+            handleToolChange('text')
+            break
+          case 'e':
+          case '5':
+            handleToolChange('eraser')
+            break
+        }
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [canUndo, canRedo, handleUndo, handleRedo, isDirty, isSaving, handleSave, handleToolChange])
 
   const handleRename = async () => {
     if (!title.trim() || title === doc.title) {
@@ -183,12 +299,13 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
     setIsMuted(nextMuted)
     soundManager.setMuted(nextMuted)
     if (!nextMuted) {
+      const previewTool = currentTool === 'pen' ? 'pen' : 'highlighter'
       if (volume === 0) {
         setVolume(50)
         soundManager.setVolume(50)
-        soundManager.playVolumePreview(50)
+        soundManager.playVolumePreview(50, previewTool, highlighterColor)
       } else {
-        soundManager.playVolumePreview(volume)
+        soundManager.playVolumePreview(volume, previewTool, highlighterColor)
       }
     }
   }
@@ -203,18 +320,19 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
       setIsMuted(true)
       soundManager.setMuted(true)
     }
-    soundManager.playVolumePreview(newVolume)
+    const previewTool = currentTool === 'pen' ? 'pen' : 'highlighter'
+    soundManager.playVolumePreview(newVolume, previewTool, highlighterColor)
   }
 
   const toolbarProps: AnnotatorToolbarProps = {
     currentTool,
-    onToolChange: setCurrentTool,
+    onToolChange: handleToolChange,
     highlighterColor,
-    onHighlighterColorChange: setHighlighterColor,
+    onHighlighterColorChange: handleHighlighterColorChange,
     highlighterMode,
     onHighlighterModeChange: setHighlighterMode,
     penColor,
-    onPenColorChange: setPenColor,
+    onPenColorChange: handlePenColorChange,
     penWidth,
     onPenWidthChange: setPenWidth,
     textSize,

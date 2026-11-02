@@ -32,7 +32,7 @@ src/
         ├── pdf-annotator.tsx                        # Top-level orchestrator for the PDF Annotator view
         ├── pdf-viewport.tsx                         # Scrollable PDF container, text-layer CSS & states
         ├── pdf-page-view.tsx                        # Single PDF page canvas, text layer, stroke canvas & notes
-        ├── annotator-header.tsx                     # Top bar: Back guard, rename, Save/Download/Delete & mobile menu
+        ├── annotator-header.tsx                     # Top bar: Back guard, rename, Volume slider, Save/Download/Delete & mobile menu
         ├── annotator-dialogs.tsx                    # Text Note modal, Unsaved Changes modal & Delete modal
         ├── use-pdf-document.ts                      # Hook: PDF.js loading, worker setup, pagination & view mode
         ├── use-pinch-zoom.ts                        # Hook: 2-finger touch pinch-to-zoom & Fit-to-Width
@@ -42,11 +42,11 @@ src/
         ├── pdf-export.ts                            # pdf-lib 2x resolution annotation baking & Web Share export
         ├── annotator-utils.ts                       # mergeLineRects, drawStrokesOnCanvas & color constants
         └── toolbar/
-            ├── annotator-toolbar.tsx                # Toolbar wrapper & shared AnnotatorToolbarProps type
-            ├── desktop-toolbar.tsx                  # Desktop toolbar (md and up)
-            ├── desktop-tool-options.tsx             # Desktop active tool options (colors, modes, sizes)
-            ├── mobile-toolbar.tsx                   # Mobile floating bottom dock (< md)
-            └── mobile-tool-options.tsx              # Mobile floating options pill above bottom dock
+            ├── annotator-toolbar.tsx                # Toolbar wrapper (variant: desktop | mobile | both) & shared props
+            ├── desktop-toolbar.tsx                  # Desktop docked top toolbar (xl and up)
+            ├── desktop-tool-options.tsx             # Desktop active tool options (colors with sound preview, modes, sizes)
+            ├── mobile-toolbar.tsx                   # Mobile docked bottom toolbar (< xl)
+            └── mobile-tool-options.tsx              # Mobile options pill above bottom toolbar
 ```
 
 ---
@@ -113,7 +113,12 @@ src/
 
 ### `pdf-annotator.tsx`
 - **Role:** Top-level orchestrator component for `/highlight/[fileId]`.
-- **What it does:** Connects tool states (`currentTool`, `highlighterColor`, `highlighterMode`, `penColor`, `penWidth`, `textSize`, `textColor`, `isMuted`), custom hooks (`usePdfDocument`, `usePdfDrawing`), `beforeunload` dirty state protection, text note creation/editing handlers, and server actions (`saveDocumentAnnotations`, `updateHighlightDocument`, `deleteHighlightDocument`), then renders `<AnnotatorHeader />`, `<AnnotatorToolbar />`, `<PdfViewport />`, and `<AnnotatorDialogs />`.
+- **What it does:**
+  - Connects tool states (`currentTool`, `highlighterColor`, `highlighterMode`, `penColor`, `penWidth`, `textSize`, `textColor`, and `isMuted` / `volume` initialized from `soundManager`), custom hooks (`usePdfDocument`, `usePdfDrawing`), `beforeunload` dirty state protection, text note creation/editing handlers, and server actions (`saveDocumentAnnotations`, `updateHighlightDocument`, `deleteHighlightDocument`).
+  - Preloads sounds on mount and attaches capture-phase `pointerdown` and `keydown` listeners to unlock Web Audio on first user interaction.
+  - Triggers instant one-shot sound previews when switching to the `highlighter` or `pen` tools or changing highlighter/pen colors (`handleToolChange`, `handleHighlighterColorChange`, `handlePenColorChange`).
+  - Registers global keyboard shortcuts (`V`/`1` Pan, `H`/`2` Highlighter, `P`/`3` Pen, `T`/`4` Text, `E`/`5` Eraser, `⌘Z`/`Ctrl+Z` Undo, `⌘⇧Z`/`Ctrl+Y` Redo, and `⌘S`/`Ctrl+S` Save).
+  - Renders `<AnnotatorHeader />`, top-docked `<AnnotatorToolbar variant="desktop" />` (`xl+`), `<PdfViewport />`, bottom-docked `<AnnotatorToolbar variant="mobile" />` (`< xl`), and `<AnnotatorDialogs />`.
 
 ### `pdf-viewport.tsx`
 - **Role:** Scrollable viewport housing the rendered PDF pages.
@@ -131,7 +136,7 @@ src/
 
 ### `annotator-header.tsx`
 - **Role:** Top action bar inside the PDF Annotator.
-- **What it does:** Renders the Back button (with unsaved changes check), inline document title rename input, pulsing `Unsaved` badge, desktop `Save` / `Download PDF` / `Delete` buttons, and a compact mobile overflow `DropdownMenu` containing `Download / Share`, `Fit to Width`, `Single/Continuous View`, `Rename`, `Clear Page Markings`, and `Delete Document`.
+- **What it does:** Renders the Back button (with unsaved changes check), inline document title rename input, pulsing `Unsaved` badge, a Sound Volume `DropdownMenu` (with mute toggle button and `0%`–`100%` volume `Slider` that plays live audio previews), desktop `Save` (`⌘S` tooltip) / `Download PDF` / `Delete` buttons, and a compact mobile overflow `DropdownMenu` containing `Download / Share`, `Fit to Width`, `Single/Continuous View`, `Rename`, `Clear Page Markings`, and `Delete Document`.
 
 ### `annotator-dialogs.tsx`
 - **Role:** Houses the 3 modal dialogs for the PDF Annotator:
@@ -156,11 +161,16 @@ src/
 
 ### `use-text-selection-highlight.ts`
 - **Role:** Custom hook for `Snap Text` highlighter mode.
-- **What it does:** Starts highlighter audio when the user presses down on `.pdf-text-layer`, and listens for global `pointerup`/`mouseup`/`touchend` events to read the browser's `Selection` range, clip client rects to the page's text layer bounds, merge adjacent rects on the same line via `mergeLineRects`, and commit crisp rectangular highlighter strokes.
+- **What it does:** Starts looping highlighter audio when the user presses down on `.pdf-text-layer` (guarding against duplicate `mousedown` events via `isSelectingHighlightRef`), and listens for global `pointerup`/`mouseup`/`touchend` events to fade out the drawing sound, read the browser's `Selection` range, clip client rects to the page's text layer bounds, merge adjacent rects on the same line via `mergeLineRects`, and commit crisp rectangular highlighter strokes.
 
 ### `sound-manager.ts`
-- **Role:** Singleton audio engine (`soundManager`) for sound-reactive drawing.
-- **What it does:** Preloads all highlighter and pen MP3 files into Web Audio API `AudioBuffer`s (with `HTMLAudioElement` clones as an instant fallback), unlocks audio context on first user gesture, loops stroke audio seamlessly while drawing (`startDrawingSound`), and applies a smooth linear gain ramp fade-out when a stroke stops (`stopDrawingSound`).
+- **Role:** Singleton audio engine (`soundManager`) for sound-reactive highlighting, drawing, and UI sound previews.
+- **What it does:**
+  - Deduplicates concurrent `preloadSounds()` calls via `preloadPromise` to fetch and decode all highlighter and pen MP3 files into Web Audio API `AudioBuffer`s (with preloaded `HTMLAudioElement` clones as an instant fallback).
+  - Unlocks the `AudioContext` and decodes any pending raw buffers (`decodePendingBuffers`) on first user interaction (`unlockAudio`).
+  - Manages mute and volume state (`0%`–`100%`, with `50%` mapped to the `0.8` baseline gain) and updates active gain nodes in real time.
+  - Provides short (~280ms) ramped one-shot bursts (`playOneShot` and throttled `playVolumePreview`) for instant sound feedback when selecting highlighter/pen colors, switching tools, or dragging the volume slider.
+  - Loops stroke audio seamlessly while highlighting or drawing (`startDrawingSound`) and enforces a `180ms` minimum audible duration (`stopTimer`) with a smooth linear gain ramp fade-out when a stroke ends (`stopDrawingSound`), ensuring quick taps/selections are always audible and looping sources are never orphaned.
 
 ### `pdf-export.ts`
 - **Role:** Bakes annotations into a downloadable/shareable PDF file.
@@ -178,17 +188,17 @@ src/
 ## 5. Annotator Toolbars (`src/components/features/highlight/annotator/toolbar/`)
 
 ### `annotator-toolbar.tsx`
-- **Role:** Entry component and prop interface (`AnnotatorToolbarProps`) that renders both `<DesktopToolbar />` and `<MobileToolbar />`.
+- **Role:** Entry component and prop interface (`AnnotatorToolbarProps`) that renders `<DesktopToolbar />`, `<MobileToolbar />`, or both based on the `variant` prop (`'desktop' | 'mobile' | 'both'`).
 
 ### `desktop-toolbar.tsx` & `desktop-tool-options.tsx`
-- **Role:** Sticky top toolbar displayed on `md` screens and larger.
+- **Role:** Top docked toolbar displayed on `xl` screens and larger.
 - **What they do:**
-  - `desktop-toolbar.tsx` renders the primary tool switcher (`Pan`, `Highlighter`, `Pen`, `Text`, `Eraser`), Undo/Redo/Clear buttons, Page navigation + View Mode toggle (`Single Page` vs `Continuous Scroll`), Zoom slider (`50%`–`300%`) + `Fit to Full Width` button, and Audio Mute toggle.
-  - `desktop-tool-options.tsx` renders the context-sensitive middle section for the active tool (`Snap Text` vs `Freehand` mode toggle, highlighter color swatches, pen preset + custom `<input type="color">` picker + thickness buttons, and text size/color pickers).
+  - `desktop-toolbar.tsx` renders the primary tool switcher (`Pan`, `Highlighter`, `Pen`, `Text`, `Eraser`) with keyboard shortcut tooltips (`V`, `H`, `P`, `T`, `E`), Undo/Redo/Clear buttons (`⌘Z`, `⌘⇧Z`), Page navigation + View Mode toggle (`Single Page` vs `Continuous Scroll`), a locally tracked 60fps Zoom slider (`50%`–`300%`) + `Fit to Width` button, and the Audio Mute toggle button.
+  - `desktop-tool-options.tsx` renders the context-sensitive middle section for the active tool (`Snap Text` vs `Freehand` mode toggle, highlighter color swatches with instant sound preview, pen preset swatches with sound preview + custom `<input type="color">` pipette picker + labeled thickness buttons, and text size/color pickers).
 
 ### `mobile-toolbar.tsx` & `mobile-tool-options.tsx`
-- **Role:** Floating bottom dock and options pill displayed on mobile screens (`< md`).
+- **Role:** Bottom docked toolbar and options pill displayed on screens below `xl`.
 - **What they do:**
-  - `mobile-toolbar.tsx` renders the compact floating bottom dock (`Pan`, `Highlighter`, `Pen`, `Text`, `Eraser`, `Undo`, `Redo`, `Page X/Y`, `Mute`) and automatically expands `<MobileToolOptions />` when switching to `highlighter`, `pen`, or `text`.
-  - `mobile-tool-options.tsx` renders the horizontal scrollable pill above the bottom dock for configuring tool mode, colors, stroke width, font size, or `Fit Width` in Pan mode.
+  - `mobile-toolbar.tsx` renders the docked bottom bar (`Pan`, `Highlighter`, `Pen`, `Text`, `Eraser`, `Undo`, `Redo`, `Page X/Y`, `Mute`) and automatically shows `<MobileToolOptions />` when `highlighter`, `pen`, `text`, or `select` is active.
+  - `mobile-tool-options.tsx` renders the horizontally scrollable pill above the bottom bar for configuring highlighter mode, highlighter/pen colors (with instant sound preview), labeled pen stroke width, text font size/color, or `Fit Width` in Pan mode.
 

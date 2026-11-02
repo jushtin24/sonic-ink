@@ -5,6 +5,7 @@ import { Button } from '@/src/components/ui/button'
 import { Separator } from '@/src/components/ui/separator'
 import { AnnotatorToolbarProps } from './annotator-toolbar'
 import { MobileToolOptions } from './mobile-tool-options'
+import { soundManager } from '../sound-manager'
 import {
   Highlighter,
   PenTool,
@@ -12,6 +13,8 @@ import {
   Eraser,
   Undo2,
   Redo2,
+  Volume2,
+  VolumeX,
   ChevronLeft,
   ChevronRight,
   Hand,
@@ -40,6 +43,8 @@ export function MobileToolbar({
   canRedo,
   onUndo,
   onRedo,
+  isMuted,
+  onToggleMute,
 }: AnnotatorToolbarProps) {
   const [showMobileOptions, setShowMobileOptions] = React.useState(true)
   const [prevTool, setPrevTool] = React.useState(currentTool)
@@ -90,8 +95,11 @@ export function MobileToolbar({
         <Button
           variant={currentTool === 'select' ? 'default' : 'ghost'}
           size="icon"
-          onClick={() => onToolChange('select')}
-          className="size-9 rounded-xl shrink-0"
+          onClick={() => {
+            onToolChange('select')
+            soundManager.unlockAudio()
+          }}
+          className="size-9 rounded-xl shrink-0 active:scale-95 transition-all duration-100 ease-out"
           title="Pan / Scroll Mode"
         >
           <Hand className="size-4" />
@@ -100,8 +108,11 @@ export function MobileToolbar({
         <Button
           variant={currentTool === 'highlighter' ? 'default' : 'ghost'}
           size="icon"
-          onClick={() => onToolChange('highlighter')}
-          className="size-9 rounded-xl shrink-0"
+          onClick={() => {
+            onToolChange('highlighter')
+            soundManager.unlockAudio()
+          }}
+          className="size-9 rounded-xl shrink-0 active:scale-95 transition-all duration-100 ease-out"
           title="Highlighter"
         >
           <Highlighter className="size-4" />
@@ -110,8 +121,11 @@ export function MobileToolbar({
         <Button
           variant={currentTool === 'pen' ? 'default' : 'ghost'}
           size="icon"
-          onClick={() => onToolChange('pen')}
-          className="size-9 rounded-xl shrink-0"
+          onClick={() => {
+            onToolChange('pen')
+            soundManager.unlockAudio()
+          }}
+          className="size-9 rounded-xl shrink-0 active:scale-95 transition-all duration-100 ease-out"
           title="Pen Tool"
         >
           <PenTool className="size-4" />
@@ -120,8 +134,11 @@ export function MobileToolbar({
         <Button
           variant={currentTool === 'text' ? 'default' : 'ghost'}
           size="icon"
-          onClick={() => onToolChange('text')}
-          className="size-9 rounded-xl shrink-0"
+          onClick={() => {
+            onToolChange('text')
+            soundManager.unlockAudio()
+          }}
+          className="size-9 rounded-xl shrink-0 active:scale-95 transition-all duration-100 ease-out"
           title="Text Note"
         >
           <Type className="size-4" />
@@ -130,8 +147,11 @@ export function MobileToolbar({
         <Button
           variant={currentTool === 'eraser' ? 'default' : 'ghost'}
           size="icon"
-          onClick={() => onToolChange('eraser')}
-          className="size-9 rounded-xl shrink-0"
+          onClick={() => {
+            onToolChange('eraser')
+            soundManager.unlockAudio()
+          }}
+          className="size-9 rounded-xl shrink-0 active:scale-95 transition-all duration-100 ease-out"
           title="Eraser"
         >
           <Eraser className="size-4" />
@@ -144,7 +164,7 @@ export function MobileToolbar({
           size="icon"
           onClick={onUndo}
           disabled={!canUndo}
-          className="size-8 rounded-lg shrink-0"
+          className="size-8 rounded-lg shrink-0 active:scale-95 transition-all duration-100 ease-out"
           title="Undo"
         >
           <Undo2 className="size-4" />
@@ -155,7 +175,7 @@ export function MobileToolbar({
           size="icon"
           onClick={onRedo}
           disabled={!canRedo}
-          className="size-8 rounded-lg shrink-0"
+          className="size-8 rounded-lg shrink-0 active:scale-95 transition-all duration-100 ease-out"
           title="Redo"
         >
           <Redo2 className="size-4" />
@@ -169,7 +189,7 @@ export function MobileToolbar({
             size="icon"
             disabled={currentPage <= 1}
             onClick={() => onPageChange(currentPage - 1)}
-            className="size-7 rounded shrink-0"
+            className="size-7 rounded shrink-0 active:scale-95 transition-all duration-100 ease-out"
           >
             <ChevronLeft className="size-3.5" />
           </Button>
@@ -181,11 +201,32 @@ export function MobileToolbar({
             size="icon"
             disabled={currentPage >= numPages}
             onClick={() => onPageChange(currentPage + 1)}
-            className="size-7 rounded shrink-0"
+            className="size-7 rounded shrink-0 active:scale-95 transition-all duration-100 ease-out"
           >
             <ChevronRight className="size-3.5" />
           </Button>
         </div>
+
+        {onToggleMute && (
+          <>
+            <Separator orientation="vertical" className="h-5 mx-0.5 shrink-0" />
+            <Button
+              variant={isMuted ? 'ghost' : 'outline'}
+              size="icon"
+              onClick={onToggleMute}
+              className={`size-8 rounded-lg shrink-0 active:scale-95 transition-all duration-100 ease-out ${
+                !isMuted ? 'text-primary' : 'text-muted-foreground'
+              }`}
+              title={isMuted ? 'Unmute Sound' : 'Mute Sound'}
+            >
+              {isMuted ? (
+                <VolumeX className="size-3.5" />
+              ) : (
+                <Volume2 className="size-3.5" />
+              )}
+            </Button>
+          </>
+        )}
       </div>
     </div>
   )

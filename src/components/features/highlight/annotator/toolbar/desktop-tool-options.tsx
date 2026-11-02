@@ -8,8 +8,10 @@ import {
   HIGHLIGHTER_SOUND_MAP,
 } from '@/src/types/highlight'
 import { Separator } from '@/src/components/ui/separator'
-import { PEN_PRESET_COLORS } from '../annotator-utils'
-import { Hand, Eraser, TextCursor, PencilLine } from 'lucide-react'
+import { PEN_PRESET_COLORS, TEXT_PRESET_COLORS } from '../annotator-utils'
+import { soundManager } from '../sound-manager'
+import { Hand, Eraser, TextCursor, PencilLine, Pipette } from 'lucide-react'
+import { cn } from 'cn'
 
 interface DesktopToolOptionsProps {
   currentTool: ToolType
@@ -45,39 +47,42 @@ export function DesktopToolOptions({
   return (
     <div className="flex items-center gap-2 shrink-0 flex-nowrap">
       {currentTool === 'select' && (
-        <div className="flex items-center gap-1.5 text-xs text-muted-foreground px-2 py-1 bg-muted/40 rounded-lg">
+        <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground px-2.5 py-1 bg-muted/40 rounded-lg border border-border/40 shadow-2xs">
           <Hand className="size-3.5 text-primary" />
-          <span>Scroll, pan, and read freely</span>
+          <span>Pan and scroll freely</span>
         </div>
       )}
 
       {currentTool === 'highlighter' && (
-        <div className="flex items-center gap-2 bg-muted/50 rounded-lg p-1">
+        <div className="flex items-center gap-2 bg-muted/40 border border-border/40 rounded-xl p-1 shadow-2xs">
           {/* Mode Toggle: Text Snap vs Freehand */}
           {onHighlighterModeChange && (
-            <div className="flex items-center rounded-md bg-background/80 p-0.5 border shadow-2xs text-[11px] font-medium">
+            <div className="flex items-center rounded-lg bg-background p-0.5 border shadow-2xs text-[11px] font-medium">
               <button
                 type="button"
                 onClick={() => onHighlighterModeChange('text')}
-                className={`flex items-center gap-1 px-2 py-0.5 rounded transition-colors ${
-                  highlighterMode === 'text'
-                    ? 'bg-primary text-primary-foreground font-semibold shadow-2xs'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
                 title="Snap directly to words and text lines"
+                className={cn(
+                  'flex items-center gap-1 px-2.5 py-1 rounded-md transition-all duration-100 ease-out active:scale-95 cursor-pointer',
+                  highlighterMode === 'text'
+                    ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+                    : 'text-muted-foreground hover:text-foreground'
+                )}
               >
                 <TextCursor className="size-3" />
                 Snap Text
               </button>
+
               <button
                 type="button"
                 onClick={() => onHighlighterModeChange('freehand')}
-                className={`flex items-center gap-1 px-2 py-0.5 rounded transition-colors ${
-                  highlighterMode === 'freehand'
-                    ? 'bg-primary text-primary-foreground font-semibold shadow-2xs'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
                 title="Freehand marker swipe across page"
+                className={cn(
+                  'flex items-center gap-1 px-2.5 py-1 rounded-md transition-all duration-100 ease-out active:scale-95 cursor-pointer',
+                  highlighterMode === 'freehand'
+                    ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+                    : 'text-muted-foreground hover:text-foreground'
+                )}
               >
                 <PencilLine className="size-3" />
                 Freehand
@@ -85,140 +90,175 @@ export function DesktopToolOptions({
             </div>
           )}
 
-          {/* Color Swatches */}
-          <div className="flex items-center gap-1.5">
-            {(Object.keys(HIGHLIGHTER_SOUND_MAP) as HighlighterColor[]).map(
-              (colorKey) => {
-                const item = HIGHLIGHTER_SOUND_MAP[colorKey]
-                const isSelected = highlighterColor === colorKey
-                return (
-                  <button
-                    key={colorKey}
-                    type="button"
-                    onClick={() => onHighlighterColorChange(colorKey)}
-                    title={`${item.name} sound`}
-                    className={`relative flex size-6 items-center justify-center rounded-full transition-transform hover:scale-110 ${
-                      isSelected
-                        ? 'ring-2 ring-primary ring-offset-1'
-                        : 'opacity-85'
-                    }`}
-                    style={{ backgroundColor: item.hex }}
-                  >
-                    {isSelected && (
-                      <span className="size-1.5 rounded-full bg-black/60" />
-                    )}
-                  </button>
-                )
-              }
-            )}
+          <Separator orientation="vertical" className="h-4" />
+
+          {/* Color Swatches with instant sound preview */}
+          <div className="flex items-center gap-1.5 px-0.5">
+            {(Object.keys(HIGHLIGHTER_SOUND_MAP) as HighlighterColor[]).map((colorKey) => {
+              const item = HIGHLIGHTER_SOUND_MAP[colorKey]
+              const isSelected = highlighterColor === colorKey
+              return (
+                <button
+                  key={colorKey}
+                  type="button"
+                  onClick={() => {
+                    onHighlighterColorChange(colorKey)
+                    soundManager.playOneShot('highlighter', colorKey)
+                  }}
+                  title={item.name}
+                  className={cn(
+                    'relative flex size-6.5 items-center justify-center rounded-full transition-transform duration-100 ease-out hover:scale-115 active:scale-90 cursor-pointer shadow-xs',
+                    isSelected
+                      ? 'ring-2 ring-primary ring-offset-2 ring-offset-background scale-105'
+                      : 'opacity-85 hover:opacity-100'
+                  )}
+                  style={{ backgroundColor: item.hex }}
+                >
+                  {isSelected && (
+                    <span className="size-1.5 rounded-full bg-black/75 shadow-xs" />
+                  )}
+                </button>
+              )
+            })}
           </div>
         </div>
       )}
 
       {currentTool === 'pen' && (
-        <div className="flex items-center gap-1.5 bg-muted/50 rounded-lg p-1">
-          {PEN_PRESET_COLORS.map((c) => {
-            const isSelected = penColor.toLowerCase() === c.toLowerCase()
-            return (
+        <div className="flex items-center gap-1.5 bg-muted/40 border border-border/40 rounded-xl p-1 shadow-2xs">
+          {/* Preset Colors */}
+          <div className="flex items-center gap-1">
+            {PEN_PRESET_COLORS.map((c) => {
+              const isSelected = penColor.toLowerCase() === c.toLowerCase()
+              return (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => {
+                    onPenColorChange(c)
+                    soundManager.playOneShot('pen')
+                  }}
+                  title={`Color: ${c}`}
+                  className={cn(
+                    'flex size-6 items-center justify-center rounded-full transition-transform duration-100 ease-out hover:scale-115 active:scale-90 cursor-pointer shadow-2xs',
+                    isSelected
+                      ? 'ring-2 ring-primary ring-offset-2 ring-offset-background scale-105'
+                      : 'opacity-85 hover:opacity-100'
+                  )}
+                  style={{ backgroundColor: c }}
+                >
+                  {isSelected && (
+                    <span className="size-1.5 rounded-full bg-white shadow-xs" />
+                  )}
+                </button>
+              )
+            })}
+
+            {/* Custom Color Picker with pipette indicator */}
+            <label
+              className="relative flex size-6 cursor-pointer items-center justify-center rounded-full border border-border shadow-2xs overflow-hidden transition-transform duration-100 hover:scale-115 active:scale-90"
+              title="Custom color picker"
+            >
+              <input
+                type="color"
+                value={penColor}
+                onChange={(e) => onPenColorChange(e.target.value)}
+                className="absolute inset-0 size-8 -translate-x-1 -translate-y-1 cursor-pointer opacity-0"
+              />
+              <span className="size-full" style={{ backgroundColor: penColor }} />
+              <span className="absolute inset-0 flex items-center justify-center bg-black/25 opacity-0 hover:opacity-100 transition-opacity">
+                <Pipette className="size-2.5 text-white" />
+              </span>
+            </label>
+          </div>
+
+          <Separator orientation="vertical" className="h-4 mx-0.5" />
+
+          {/* Pen Width with clearly visible stroke preview and label */}
+          <div className="flex items-center gap-1 bg-background rounded-lg p-0.5 border shadow-2xs">
+            {[
+              { width: 2, label: 'Thin', px: '2px', barHeight: 'h-[2px]' },
+              { width: 4, label: 'Med', px: '4px', barHeight: 'h-[4px]' },
+              { width: 8, label: 'Thick', px: '8px', barHeight: 'h-[7px]' },
+            ].map(({ width: w, label, px, barHeight }) => {
+              const isSelected = penWidth === w || (w === 4 && penWidth !== 2 && penWidth !== 8)
+              return (
+                <button
+                  key={w}
+                  type="button"
+                  onClick={() => onPenWidthChange(w)}
+                  title={`${label} (${px})`}
+                  className={cn(
+                    'flex h-6 px-2 items-center justify-center gap-1.5 rounded text-[11px] font-medium transition-all duration-100 ease-out active:scale-95 cursor-pointer',
+                    isSelected
+                      ? 'bg-primary text-primary-foreground shadow-xs font-semibold'
+                      : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
+                  )}
+                >
+                  <span className={cn('w-3.5 rounded-full bg-current', barHeight)} />
+                  <span>{label}</span>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
+      {currentTool === 'text' && (
+        <div className="flex items-center gap-1.5 bg-muted/40 border border-border/40 rounded-xl p-1 shadow-2xs">
+          {/* Font Size Selector */}
+          <div className="flex items-center gap-1 bg-background rounded-lg p-0.5 border shadow-2xs">
+            {[14, 18, 24].map((sz) => (
+              <button
+                key={sz}
+                type="button"
+                onClick={() => onTextSizeChange(sz)}
+                title={`Font size: ${sz}px`}
+                className={cn(
+                  'flex h-6 px-2 items-center justify-center rounded text-[11px] font-semibold transition-all duration-100 ease-out active:scale-95 cursor-pointer',
+                  textSize === sz
+                    ? 'bg-primary text-primary-foreground shadow-xs'
+                    : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
+                )}
+              >
+                {sz}px
+              </button>
+            ))}
+          </div>
+
+          <Separator orientation="vertical" className="h-4 mx-0.5" />
+
+          {/* Text Color Swatches */}
+          <div className="flex items-center gap-1">
+            {TEXT_PRESET_COLORS.map((c) => (
               <button
                 key={c}
                 type="button"
-                onClick={() => onPenColorChange(c)}
-                className={`flex size-6 items-center justify-center rounded-full transition-transform hover:scale-110 ${
-                  isSelected
-                    ? 'ring-2 ring-primary ring-offset-1'
-                    : 'opacity-85'
-                }`}
-                style={{ backgroundColor: c }}
-                title={`Color: ${c}`}
-              >
-                {isSelected && (
-                  <span className="size-1.5 rounded-full bg-white shadow-xs" />
+                onClick={() => onTextColorChange(c)}
+                title={`Text color: ${c}`}
+                className={cn(
+                  'flex size-5.5 items-center justify-center rounded-full transition-transform duration-100 ease-out hover:scale-115 active:scale-90 cursor-pointer shadow-2xs',
+                  textColor === c
+                    ? 'ring-2 ring-primary ring-offset-2 ring-offset-background scale-105'
+                    : 'opacity-85 hover:opacity-100'
                 )}
-              </button>
-            )
-          })}
-
-          {/* Custom Color Input */}
-          <label
-            className="relative flex size-6 cursor-pointer items-center justify-center rounded-full border border-border overflow-hidden"
-            title="Custom color picker"
-          >
-            <input
-              type="color"
-              value={penColor}
-              onChange={(e) => onPenColorChange(e.target.value)}
-              className="absolute inset-0 size-8 -translate-x-1 -translate-y-1 cursor-pointer opacity-0"
-            />
-            <span className="size-full" style={{ backgroundColor: penColor }} />
-          </label>
-
-          <Separator orientation="vertical" className="h-4 mx-1" />
-
-          {/* Pen Width */}
-          <div className="flex items-center gap-1">
-            {[2, 4, 8].map((w) => (
-              <button
-                key={w}
-                type="button"
-                onClick={() => onPenWidthChange(w)}
-                className={`flex size-6 items-center justify-center rounded text-[10px] font-semibold ${
-                  penWidth === w
-                    ? 'bg-background shadow-xs text-foreground'
-                    : 'text-muted-foreground'
-                }`}
-                title={`${w}px pen`}
+                style={{ backgroundColor: c }}
               >
-                {w === 2 ? 'Thin' : w === 4 ? 'Med' : 'Thick'}
+                {textColor === c && (
+                  <span className="size-1 rounded-full bg-white shadow-xs" />
+                )}
               </button>
             ))}
           </div>
         </div>
       )}
 
-      {currentTool === 'text' && (
-        <div className="flex items-center gap-1.5 bg-muted/50 rounded-lg p-1">
-          {/* Font Size Selector */}
-          {[14, 18, 24].map((sz) => (
-            <button
-              key={sz}
-              type="button"
-              onClick={() => onTextSizeChange(sz)}
-              className={`flex size-6 items-center justify-center rounded text-[10px] font-semibold ${
-                textSize === sz
-                  ? 'bg-background shadow-xs text-foreground'
-                  : 'text-muted-foreground'
-              }`}
-              title={`${sz}px font size`}
-            >
-              {sz}px
-            </button>
-          ))}
-
-          <Separator orientation="vertical" className="h-4 mx-1" />
-
-          {/* Text Color Picker */}
-          {['#000000', '#dc2626', '#2563eb'].map((c) => (
-            <button
-              key={c}
-              type="button"
-              onClick={() => onTextColorChange(c)}
-              className={`flex size-5 items-center justify-center rounded-full ${
-                textColor === c ? 'ring-2 ring-primary ring-offset-1' : ''
-              }`}
-              style={{ backgroundColor: c }}
-            />
-          ))}
-        </div>
-      )}
-
       {currentTool === 'eraser' && (
-        <div className="flex items-center gap-1.5 text-xs text-muted-foreground px-2 py-1 bg-muted/40 rounded-lg">
+        <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground px-2.5 py-1 bg-muted/40 rounded-lg border border-border/40 shadow-2xs">
           <Eraser className="size-3.5 text-primary" />
-          <span>Click or drag to remove strokes and notes</span>
+          <span>Click or drag to erase strokes & text notes</span>
         </div>
       )}
     </div>
   )
 }
-

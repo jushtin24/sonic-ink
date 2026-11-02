@@ -5,9 +5,12 @@ class SoundManager {
   private rawBuffers: Map<string, ArrayBuffer> = new Map()
   private audioBuffers: Map<string, AudioBuffer> = new Map()
   private audioElements: Map<string, HTMLAudioElement> = new Map()
+  private preloadPromise: Promise<void> | null = null
   private isMuted: boolean = false
   private volume: number = 50 // 0 to 100, default 50%
   private lastPreviewTime: number = 0
+  private lastOneShotTime: number = 0
+  private lastOneShotUrl: string = ''
   private currentSource: AudioBufferSourceNode | null = null
   private currentGainNode: GainNode | null = null
   private fallbackAudio: HTMLAudioElement | null = null
@@ -16,6 +19,8 @@ class SoundManager {
   private strokeStartTime: number = 0
   private stopTimer: ReturnType<typeof setTimeout> | null = null
   private currentOneShot: AudioBufferSourceNode | null = null
+  private currentOneShotAudio: HTMLAudioElement | null = null
+  private oneShotTimer: ReturnType<typeof setTimeout> | null = null
 
   private initContext() {
     if (typeof window === 'undefined') return
@@ -32,12 +37,32 @@ class SoundManager {
     }
   }
 
+  private decodePendingBuffers() {
+    if (!this.audioContext) return
+    this.rawBuffers.forEach((raw, url) => {
+      if (!this.audioBuffers.has(url) && this.audioContext) {
+        try {
+          this.audioContext
+            .decodeAudioData(raw.slice(0))
+            .then((decoded) => {
+              this.audioBuffers.set(url, decoded)
+            })
+            .catch(() => {})
+        } catch {}
+      }
+    })
+  }
+
   public unlockAudio() {
     this.initContext()
+    this.decodePendingBuffers()
   }
 
   public async preloadSounds() {
     if (typeof window === 'undefined') return
+    if (this.isLoaded && this.audioBuffers.size >= 5) return
+    if (this.preloadPromise) return this.preloadPromise
+
     const soundUrls: string[] = [
       PEN_SOUND,
       ...Object.values(HIGHLIGHTER_SOUND_MAP).map((h) => h.sound),
@@ -54,51 +79,67 @@ class SoundManager {
       } catch {}
     })
 
-    await Promise.all(
-      soundUrls.map(async (url) => {
-        try {
-          if (!this.rawBuffers.has(url)) {
-            const res = await fetch(url)
-            if (res.ok) {
-              const arrayBuffer = await res.arrayBuffer()
-              this.rawBuffers.set(url, arrayBuffer)
+    this.preloadPromise = (async () => {
+      await Promise.all(
+        soundUrls.map(async (url) => {
+          try {
+            if (!this.rawBuffers.has(url)) {
+              const res = await fetch(url)
+              if (res.ok) {
+                const arrayBuffer = await res.arrayBuffer()
+                this.rawBuffers.set(url, arrayBuffer)
+              }
             }
-          }
 
-          if (this.rawBuffers.has(url) && !this.audioBuffers.has(url)) {
-            this.initContext()
-            if (this.audioContext) {
-              const raw = this.rawBuffers.get(url)!
-              try {
-                const decoded = await this.audioContext.decodeAudioData(raw.slice(0))
-                this.audioBuffers.set(url, decoded)
-              } catch {}
+            if (this.rawBuffers.has(url) && !this.audioBuffers.has(url)) {
+              this.initContext()
+              if (this.audioContext) {
+                const raw = this.rawBuffers.get(url)!
+                try {
+                  const decoded = await this.audioContext.decodeAudioData(raw.slice(0))
+                  this.audioBuffers.set(url, decoded)
+                } catch {}
+              }
             }
+          } catch (err) {
+            console.warn(`Could not preload sound ${url}:`, err)
           }
-        } catch (err) {
-          console.warn(`Could not preload sound ${url}:`, err)
-        }
-      })
-    )
+        })
+      )
 
-    this.isLoaded = true
+      this.isLoaded = true
+      this.preloadPromise = null
+    })()
+
+    return this.preloadPromise
+  }
+
+  private stopOneShot() {
+    if (this.oneShotTimer) {
+      clearTimeout(this.oneShotTimer)
+      this.oneShotTimer = null
+    }
+    if (this.currentOneShot) {
+      try {
+        this.currentOneShot.stop()
+        this.currentOneShot.disconnect()
+      } catch {}
+      this.currentOneShot = null
+    }
+    if (this.currentOneShotAudio) {
+      try {
+        this.currentOneShotAudio.pause()
+        this.currentOneShotAudio.currentTime = 0
+      } catch {}
+      this.currentOneShotAudio = null
+    }
   }
 
   public setMuted(muted: boolean) {
     this.isMuted = muted
     if (muted) {
-      if (this.stopTimer) {
-        clearTimeout(this.stopTimer)
-        this.stopTimer = null
-      }
       this.stopDrawingSound(false)
-      if (this.currentOneShot) {
-        try {
-          this.currentOneShot.stop()
-          this.currentOneShot.disconnect()
-        } catch {}
-        this.currentOneShot = null
-      }
+      this.stopOneShot()
     }
   }
 
@@ -110,6 +151,8 @@ class SoundManager {
     this.volume = Math.max(0, Math.min(100, volume))
     if (this.volume === 0) {
       this.isMuted = true
+      this.stopDrawingSound(false)
+      this.stopOneShot()
     } else if (this.isMuted && this.volume > 0) {
       this.isMuted = false
     }
@@ -138,7 +181,11 @@ class SoundManager {
     return Math.max(0, (vol / 50) * 0.8)
   }
 
-  public playVolumePreview(volumeLevel?: number) {
+  public playVolumePreview(
+    volumeLevel?: number,
+    tool: 'highlighter' | 'pen' = 'highlighter',
+    highlighterColor: HighlighterColor = 'yellow'
+  ) {
     if (typeof window === 'undefined') return
     const vol = volumeLevel !== undefined ? volumeLevel : this.volume
     if (vol <= 0 || this.isMuted) return
@@ -147,61 +194,8 @@ class SoundManager {
     if (now - this.lastPreviewTime < 100) return
     this.lastPreviewTime = now
 
-    this.initContext()
     const targetGain = Math.max(0.01, (vol / 50) * 0.8)
-
-    const buffer = this.audioBuffers.get(PEN_SOUND)
-    if (buffer && this.audioContext) {
-      try {
-        if (this.audioContext.state === 'suspended') {
-          this.audioContext.resume().catch(() => {})
-        }
-        if (this.currentOneShot) {
-          try {
-            this.currentOneShot.stop()
-            this.currentOneShot.disconnect()
-          } catch {}
-          this.currentOneShot = null
-        }
-        const source = this.audioContext.createBufferSource()
-        source.buffer = buffer
-        source.loop = false
-        const gainNode = this.audioContext.createGain()
-        gainNode.gain.setValueAtTime(targetGain, this.audioContext.currentTime)
-        gainNode.gain.setValueAtTime(targetGain, this.audioContext.currentTime + 0.14)
-        gainNode.gain.linearRampToValueAtTime(0.001, this.audioContext.currentTime + 0.24)
-
-        source.connect(gainNode)
-        gainNode.connect(this.audioContext.destination)
-        source.start(0)
-        this.currentOneShot = source
-
-        setTimeout(() => {
-          try {
-            source.stop()
-            source.disconnect()
-          } catch {}
-          if (this.currentOneShot === source) {
-            this.currentOneShot = null
-          }
-        }, 250)
-        return
-      } catch {}
-    }
-
-    const fallback = this.audioElements.get(PEN_SOUND)
-    if (fallback) {
-      try {
-        const clone = fallback.cloneNode() as HTMLAudioElement
-        clone.volume = Math.min(1.0, Math.max(0, targetGain))
-        clone.play().catch(() => {})
-        setTimeout(() => {
-          try {
-            clone.pause()
-          } catch {}
-        }, 240)
-      } catch {}
-    }
+    this.playOneShot(tool, highlighterColor, targetGain)
   }
 
   public playOneShot(
@@ -210,7 +204,7 @@ class SoundManager {
     customVolume?: number
   ) {
     if (this.isMuted || typeof window === 'undefined') return
-    this.initContext()
+    this.unlockAudio()
 
     const targetGain =
       customVolume !== undefined ? customVolume : this.getEffectiveGain()
@@ -221,24 +215,30 @@ class SoundManager {
         ? HIGHLIGHTER_SOUND_MAP[highlighterColor]?.sound || HIGHLIGHTER_SOUND_MAP.yellow.sound
         : PEN_SOUND
 
+    const now = Date.now()
+    if (now - this.lastOneShotTime < 35 && this.lastOneShotUrl === soundUrl) {
+      return
+    }
+    this.lastOneShotTime = now
+    this.lastOneShotUrl = soundUrl
+
+    this.stopOneShot()
+
     const buffer = this.audioBuffers.get(soundUrl)
     if (buffer && this.audioContext) {
       try {
         if (this.audioContext.state === 'suspended') {
           this.audioContext.resume().catch(() => {})
         }
-        if (this.currentOneShot) {
-          try {
-            this.currentOneShot.stop()
-            this.currentOneShot.disconnect()
-          } catch {}
-          this.currentOneShot = null
-        }
         const source = this.audioContext.createBufferSource()
         source.buffer = buffer
         source.loop = false
         const gainNode = this.audioContext.createGain()
-        gainNode.gain.setValueAtTime(targetGain, this.audioContext.currentTime)
+        const ctxNow = this.audioContext.currentTime
+        gainNode.gain.setValueAtTime(targetGain, ctxNow)
+        gainNode.gain.setValueAtTime(targetGain, ctxNow + 0.16)
+        gainNode.gain.linearRampToValueAtTime(0.001, ctxNow + 0.26)
+
         source.connect(gainNode)
         gainNode.connect(this.audioContext.destination)
         source.onended = () => {
@@ -248,44 +248,66 @@ class SoundManager {
         }
         source.start(0)
         this.currentOneShot = source
+
+        this.oneShotTimer = setTimeout(() => {
+          try {
+            source.stop()
+            source.disconnect()
+          } catch {}
+          if (this.currentOneShot === source) {
+            this.currentOneShot = null
+          }
+          this.oneShotTimer = null
+        }, 280)
         return
       } catch {}
     }
 
     const fallback = this.audioElements.get(soundUrl)
-    if (fallback) {
-      try {
-        const clone = fallback.cloneNode() as HTMLAudioElement
-        clone.volume = Math.min(1.0, Math.max(0, targetGain))
-        clone.play().catch(() => {})
-      } catch {}
-    }
+    try {
+      const clone = fallback
+        ? (fallback.cloneNode() as HTMLAudioElement)
+        : new Audio(soundUrl)
+      clone.volume = Math.min(1.0, Math.max(0, targetGain))
+      clone.loop = false
+      clone.play().catch(() => {})
+      this.currentOneShotAudio = clone
+      this.oneShotTimer = setTimeout(() => {
+        try {
+          clone.pause()
+          clone.currentTime = 0
+        } catch {}
+        if (this.currentOneShotAudio === clone) {
+          this.currentOneShotAudio = null
+        }
+        this.oneShotTimer = null
+      }, 270)
+    } catch {}
   }
 
   public startDrawingSound(
     tool: 'highlighter' | 'pen',
     highlighterColor: HighlighterColor = 'yellow'
   ) {
-    if (this.isMuted || typeof window === 'undefined' || this.isPlaying) return
+    if (this.isMuted || typeof window === 'undefined') return
 
-    if (this.stopTimer) {
-      clearTimeout(this.stopTimer)
-      this.stopTimer = null
-    }
+    // If already actively playing a stroke (and not just waiting in stopTimer), keep playing
+    if (this.isPlaying && !this.stopTimer) return
 
-    this.initContext()
+    this.unlockAudio()
+    this.stopOneShot()
+    this.stopDrawingSound(false)
 
     const soundUrl =
       tool === 'highlighter'
         ? HIGHLIGHTER_SOUND_MAP[highlighterColor]?.sound || HIGHLIGHTER_SOUND_MAP.yellow.sound
         : PEN_SOUND
 
-    this.stopDrawingSound(false)
-    this.strokeStartTime = Date.now()
-
-    const buffer = this.audioBuffers.get(soundUrl)
     const effectiveGain = this.getEffectiveGain()
     if (effectiveGain <= 0) return
+
+    this.strokeStartTime = Date.now()
+    const buffer = this.audioBuffers.get(soundUrl)
 
     if (buffer && this.audioContext) {
       try {
@@ -313,24 +335,7 @@ class SoundManager {
       }
     }
 
-    if (this.rawBuffers.has(soundUrl) && this.audioContext && !this.audioBuffers.has(soundUrl)) {
-      try {
-        const raw = this.rawBuffers.get(soundUrl)!
-        this.audioContext
-          .decodeAudioData(raw.slice(0))
-          .then((decoded) => {
-            this.audioBuffers.set(soundUrl, decoded)
-          })
-          .catch(() => {})
-      } catch {}
-    }
-
     try {
-      if (this.fallbackAudio) {
-        this.fallbackAudio.pause()
-        this.fallbackAudio.currentTime = 0
-        this.fallbackAudio = null
-      }
       const preloaded = this.audioElements.get(soundUrl)
       const audio = preloaded ? (preloaded.cloneNode() as HTMLAudioElement) : new Audio(soundUrl)
       audio.volume = Math.min(1.0, Math.max(0, effectiveGain))
@@ -346,44 +351,66 @@ class SoundManager {
       clearTimeout(this.stopTimer)
       this.stopTimer = null
     }
-    if (!this.isPlaying) return
-    this.isPlaying = false
 
-    if (this.fallbackAudio) {
-      try {
-        this.fallbackAudio.pause()
-        this.fallbackAudio.currentTime = 0
+    if (!this.isPlaying && !this.currentSource && !this.fallbackAudio) return
+
+    const executeStop = (withFade: boolean) => {
+      this.isPlaying = false
+
+      if (this.fallbackAudio) {
+        try {
+          this.fallbackAudio.pause()
+          this.fallbackAudio.currentTime = 0
+        } catch {}
         this.fallbackAudio = null
-      } catch {}
+      }
+
+      const source = this.currentSource
+      const gainNode = this.currentGainNode
+      this.currentSource = null
+      this.currentGainNode = null
+
+      if (!source || !this.audioContext) return
+
+      try {
+        if (withFade && gainNode && this.audioContext.state === 'running') {
+          const now = this.audioContext.currentTime
+          gainNode.gain.setValueAtTime(gainNode.gain.value, now)
+          gainNode.gain.linearRampToValueAtTime(0.001, now + 0.04)
+          setTimeout(() => {
+            try {
+              source.stop()
+              source.disconnect()
+            } catch {}
+          }, 50)
+        } else {
+          source.stop()
+          source.disconnect()
+        }
+      } catch {
+        try {
+          source.stop()
+          source.disconnect()
+        } catch {}
+      }
     }
 
-    const source = this.currentSource
-    const gainNode = this.currentGainNode
-    this.currentSource = null
-    this.currentGainNode = null
+    if (!fadeOut) {
+      executeStop(false)
+      return
+    }
 
-    if (!source || !this.audioContext) return
+    const elapsed = Date.now() - this.strokeStartTime
+    const minDuration = 180 // Ensure at least 180ms so quick highlights/taps are clearly audible
+    const remainingTime = Math.max(0, minDuration - elapsed)
 
-    try {
-      if (fadeOut && gainNode && this.audioContext.state === 'running') {
-        const now = this.audioContext.currentTime
-        gainNode.gain.setValueAtTime(gainNode.gain.value, now)
-        gainNode.gain.linearRampToValueAtTime(0.001, now + 0.04)
-        setTimeout(() => {
-          try {
-            source.stop()
-            source.disconnect()
-          } catch {}
-        }, 50)
-      } else {
-        source.stop()
-        source.disconnect()
-      }
-    } catch {
-      try {
-        source.stop()
-        source.disconnect()
-      } catch {}
+    if (remainingTime > 0) {
+      this.stopTimer = setTimeout(() => {
+        this.stopTimer = null
+        executeStop(true)
+      }, remainingTime)
+    } else {
+      executeStop(true)
     }
   }
 }

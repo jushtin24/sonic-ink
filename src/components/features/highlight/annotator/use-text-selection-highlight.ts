@@ -57,6 +57,7 @@ export function useTextSelectionHighlight({
     if (currentTool !== 'highlighter' || highlighterMode !== 'text') return
     if (e && 'button' in e && e.button !== 0) return
     soundManager.unlockAudio()
+    if (isSelectingHighlightRef.current) return
     isSelectingHighlightRef.current = true
     soundManager.startDrawingSound('highlighter', highlighterColor)
   }

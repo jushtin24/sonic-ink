@@ -9,8 +9,10 @@ import {
 } from '@/src/types/highlight'
 import { Button } from '@/src/components/ui/button'
 import { Separator } from '@/src/components/ui/separator'
-import { PEN_PRESET_COLORS } from '../annotator-utils'
+import { PEN_PRESET_COLORS, TEXT_PRESET_COLORS } from '../annotator-utils'
+import { soundManager } from '../sound-manager'
 import { Maximize2 } from 'lucide-react'
+import { cn } from 'cn'
 
 interface MobileToolOptionsProps {
   currentTool: ToolType
@@ -61,22 +63,24 @@ export function MobileToolOptions({
               <button
                 type="button"
                 onClick={() => onHighlighterModeChange('text')}
-                className={`px-2 py-0.5 rounded-full transition-colors ${
+                className={cn(
+                  'px-2.5 py-0.5 rounded-full transition-all duration-100 ease-out active:scale-95',
                   highlighterMode === 'text'
                     ? 'bg-primary text-primary-foreground font-semibold shadow-2xs'
                     : 'text-muted-foreground'
-                }`}
+                )}
               >
                 Snap Text
               </button>
               <button
                 type="button"
                 onClick={() => onHighlighterModeChange('freehand')}
-                className={`px-2 py-0.5 rounded-full transition-colors ${
+                className={cn(
+                  'px-2.5 py-0.5 rounded-full transition-all duration-100 ease-out active:scale-95',
                   highlighterMode === 'freehand'
                     ? 'bg-primary text-primary-foreground font-semibold shadow-2xs'
                     : 'text-muted-foreground'
-                }`}
+                )}
               >
                 Freehand
               </button>
@@ -93,14 +97,20 @@ export function MobileToolOptions({
                 <button
                   key={colorKey}
                   type="button"
-                  onClick={() => onHighlighterColorChange(colorKey)}
-                  className={`relative flex size-7 items-center justify-center rounded-full transition-transform active:scale-95 ${
-                    isSelected ? 'ring-2 ring-primary ring-offset-1' : 'opacity-85'
-                  }`}
+                  onClick={() => {
+                    onHighlighterColorChange(colorKey)
+                    soundManager.playOneShot('highlighter', colorKey)
+                  }}
+                  className={cn(
+                    'relative flex size-7 items-center justify-center rounded-full transition-transform duration-100 ease-out active:scale-90 shadow-2xs',
+                    isSelected
+                      ? 'ring-2 ring-primary ring-offset-2 ring-offset-background scale-105'
+                      : 'opacity-85'
+                  )}
                   style={{ backgroundColor: item.hex }}
                   title={item.name}
                 >
-                  {isSelected && <span className="size-2 rounded-full bg-black/60" />}
+                  {isSelected && <span className="size-1.5 rounded-full bg-black/75 shadow-xs" />}
                 </button>
               )
             })}
@@ -117,13 +127,20 @@ export function MobileToolOptions({
                 <button
                   key={c}
                   type="button"
-                  onClick={() => onPenColorChange(c)}
-                  className={`flex size-7 items-center justify-center rounded-full transition-transform active:scale-95 ${
-                    isSelected ? 'ring-2 ring-primary ring-offset-1' : 'opacity-85'
-                  }`}
+                  onClick={() => {
+                    onPenColorChange(c)
+                    soundManager.playOneShot('pen')
+                  }}
+                  className={cn(
+                    'flex size-7 items-center justify-center rounded-full transition-transform duration-100 ease-out active:scale-90 shadow-2xs',
+                    isSelected
+                      ? 'ring-2 ring-primary ring-offset-2 ring-offset-background scale-105'
+                      : 'opacity-85'
+                  )}
                   style={{ backgroundColor: c }}
+                  title={`Color: ${c}`}
                 >
-                  {isSelected && <span className="size-2 rounded-full bg-white shadow-xs" />}
+                  {isSelected && <span className="size-1.5 rounded-full bg-white shadow-xs" />}
                 </button>
               )
             })}
@@ -131,38 +148,50 @@ export function MobileToolOptions({
 
           <Separator orientation="vertical" className="h-4" />
 
-          <div className="flex items-center gap-1">
-            {[2, 4, 8].map((w) => (
-              <button
-                key={w}
-                type="button"
-                onClick={() => onPenWidthChange(w)}
-                className={`flex h-7 w-7 items-center justify-center rounded-full text-[11px] font-semibold border ${
-                  penWidth === w
-                    ? 'bg-primary text-primary-foreground shadow-xs'
-                    : 'bg-muted/40 text-muted-foreground'
-                }`}
-              >
-                {w === 2 ? 'S' : w === 4 ? 'M' : 'L'}
-              </button>
-            ))}
+          {/* Pen Width with clearly visible line bar and label */}
+          <div className="flex items-center gap-1 bg-background rounded-full p-0.5 border">
+            {[
+              { width: 2, label: 'Thin', barHeight: 'h-[2px]' },
+              { width: 4, label: 'Med', barHeight: 'h-[4px]' },
+              { width: 8, label: 'Thick', barHeight: 'h-[7px]' },
+            ].map(({ width: w, label, barHeight }) => {
+              const isSelected = penWidth === w || (w === 4 && penWidth !== 2 && penWidth !== 8)
+              return (
+                <button
+                  key={w}
+                  type="button"
+                  onClick={() => onPenWidthChange(w)}
+                  className={cn(
+                    'flex h-7 px-2 items-center justify-center gap-1 rounded-full text-[11px] font-medium transition-all duration-100 ease-out active:scale-95',
+                    isSelected
+                      ? 'bg-primary text-primary-foreground shadow-xs font-semibold'
+                      : 'text-muted-foreground hover:bg-muted/50'
+                  )}
+                  title={`Thickness: ${label}`}
+                >
+                  <span className={cn('w-2.5 rounded-full bg-current', barHeight)} />
+                  <span>{label}</span>
+                </button>
+              )
+            })}
           </div>
         </div>
       )}
 
       {currentTool === 'text' && (
         <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1 bg-background rounded-full p-0.5 border">
             {[14, 18, 24].map((sz) => (
               <button
                 key={sz}
                 type="button"
                 onClick={() => onTextSizeChange(sz)}
-                className={`flex h-7 px-2 items-center justify-center rounded-full text-[11px] font-semibold border ${
+                className={cn(
+                  'flex h-7 px-2 items-center justify-center rounded-full text-[11px] font-semibold transition-all duration-100 ease-out active:scale-95',
                   textSize === sz
                     ? 'bg-primary text-primary-foreground shadow-xs'
-                    : 'bg-muted/40 text-muted-foreground'
-                }`}
+                    : 'text-muted-foreground hover:bg-muted/50'
+                )}
               >
                 {sz}px
               </button>
@@ -172,16 +201,21 @@ export function MobileToolOptions({
           <Separator orientation="vertical" className="h-4" />
 
           <div className="flex items-center gap-1.5">
-            {['#000000', '#dc2626', '#2563eb'].map((c) => (
+            {TEXT_PRESET_COLORS.map((c) => (
               <button
                 key={c}
                 type="button"
                 onClick={() => onTextColorChange(c)}
-                className={`flex size-6 items-center justify-center rounded-full ${
-                  textColor === c ? 'ring-2 ring-primary ring-offset-1' : ''
-                }`}
+                className={cn(
+                  'flex size-6 items-center justify-center rounded-full transition-transform duration-100 ease-out active:scale-90 shadow-2xs',
+                  textColor === c
+                    ? 'ring-2 ring-primary ring-offset-2 ring-offset-background scale-105'
+                    : 'opacity-85'
+                )}
                 style={{ backgroundColor: c }}
-              />
+              >
+                {textColor === c && <span className="size-1 rounded-full bg-white shadow-xs" />}
+              </button>
             ))}
           </div>
         </div>
@@ -195,7 +229,7 @@ export function MobileToolOptions({
             variant="ghost"
             size="xs"
             onClick={onZoomFitWidth}
-            className="h-6 px-1.5 text-[11px]"
+            className="h-6 px-1.5 text-[11px] active:scale-95 transition-transform"
           >
             <Maximize2 className="size-3 mr-1" /> Fit Width
           </Button>
@@ -204,4 +238,3 @@ export function MobileToolOptions({
     </div>
   )
 }
-
