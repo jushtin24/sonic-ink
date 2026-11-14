@@ -102,8 +102,8 @@ export function DocumentCard({
   return (
     <>
       <Card className="group relative flex flex-col justify-between cursor-pointer transition-all hover:shadow-md hover:ring-foreground/20">
-        <CardHeader className="pb-2">
-          <div className="flex items-start gap-3">
+        <CardHeader className="min-w-0 pb-2">
+          <div className="flex min-w-0 items-start gap-3">
             <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary transition-transform group-hover:scale-105">
               <FileText className="size-5" />
             </div>
@@ -112,7 +112,7 @@ export function DocumentCard({
               <CardTitle className="truncate text-base font-semibold">
                 <Link
                   href={`/highlight/${document.id}`}
-                  className="after:absolute after:inset-0 after:z-0 hover:underline group-hover:text-primary transition-colors focus:outline-none"
+                  className="block truncate after:absolute after:inset-0 after:z-0 hover:underline group-hover:text-primary transition-colors focus:outline-none"
                   title={document.title}
                 >
                   {document.title}
@@ -127,7 +127,7 @@ export function DocumentCard({
             </div>
           </div>
 
-          <CardAction className="relative z-10">
+          <CardAction className="relative z-10 shrink-0">
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={

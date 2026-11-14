@@ -33,16 +33,17 @@ const mainNavItems = [
     url: '/highlight',
     icon: Highlighter,
   },
+  {
+    title: 'Notes',
+    url: '/notes',
+    icon: NotebookText,
+  },
 ]
 
 const comingSoonNavItems = [
   {
     title: 'Dashboard',
     icon: LayoutDashboard,
-  },
-  {
-    title: 'Notes',
-    icon: NotebookText,
   },
 ]
 
