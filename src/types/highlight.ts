@@ -12,6 +12,8 @@ export interface HighlightDocument {
 
 export type HighlighterColor = 'yellow' | 'blue' | 'red' | 'green'
 
+export type HighlighterMode = 'text' | 'freehand'
+
 export type ToolType = 'select' | 'highlighter' | 'pen' | 'text' | 'eraser'
 
 export interface Point {
@@ -34,6 +36,8 @@ export interface DrawingStroke {
   }
 }
 
+export type TextNoteStyle = 'pill' | 'plain'
+
 export interface TextAnnotation {
   id: string
   x: number
@@ -41,6 +45,7 @@ export interface TextAnnotation {
   text: string
   color: string
   fontSize: number
+  style?: TextNoteStyle
 }
 
 export interface PageAnnotations {
