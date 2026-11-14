@@ -44,6 +44,7 @@ interface ToolButtonProps {
   className?: string
   size?: 'sm' | 'icon-xs' | 'default'
   variant?: 'ghost' | 'default' | 'secondary' | 'outline'
+  showLabel?: boolean
 }
 
 function ToolButton({
@@ -56,8 +57,10 @@ function ToolButton({
   className,
   size = 'sm',
   variant,
+  showLabel,
 }: ToolButtonProps) {
   const btnVariant = variant ?? (active ? 'default' : 'ghost')
+  const shouldShowLabel = showLabel ?? (size !== 'icon-xs')
   return (
     <Tooltip>
       <TooltipTrigger
@@ -67,6 +70,7 @@ function ToolButton({
             size={size}
             onClick={onClick}
             disabled={disabled}
+            aria-label={label}
             className={cn(
               'active:scale-95 transition-all duration-100 ease-out select-none',
               active && 'shadow-xs font-semibold ring-1 ring-primary/30',
@@ -76,7 +80,9 @@ function ToolButton({
         }
       >
         <Icon className="size-4" />
-        {label && <span className="hidden 2xl:inline text-xs">{label}</span>}
+        {shouldShowLabel && label && (
+          <span className="hidden 2xl:inline text-xs">{label}</span>
+        )}
       </TooltipTrigger>
       <TooltipContent side="bottom" sideOffset={6} className="text-xs flex items-center gap-1.5">
         <span className="font-medium">{label}</span>
