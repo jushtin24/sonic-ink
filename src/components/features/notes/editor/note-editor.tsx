@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { useState, useEffect, useCallback, useTransition, useRef } from 'react'
+import { useState, useEffect, useCallback, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { useEditor, useEditorState, EditorContent } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
@@ -42,7 +42,6 @@ import {
   X,
   Loader2,
   Trash2,
-  RotateCcw,
   CornerDownLeft,
   Columns2,
 } from 'lucide-react'
@@ -81,13 +80,6 @@ const EDITOR_EXTENSIONS = [
   ColumnItem,
 ]
 
-interface LocalNoteDraft {
-  title: string
-  tags: string[]
-  content: string
-  savedAt: number
-}
-
 interface NoteEditorProps {
   initialNote: NoteDocument
   availableTags?: string[]
@@ -115,12 +107,9 @@ export function NoteEditor({
   const [aiScanOpen, setAiScanOpen] = useState(false)
   const [findOpen, setFindOpen] = useState(false)
   const [outlineOpen, setOutlineOpen] = useState(false)
-  const [pendingDraft, setPendingDraft] = useState<LocalNoteDraft | null>(null)
   const [unsavedLeaveOpen, setUnsavedLeaveOpen] = useState(false)
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)
   const [isDeleting, startDeleteTransition] = useTransition()
-  const autoSaveTimerRef = useRef<number | null>(null)
-  const draftStorageKey = `sonic-ink:note-draft:${initialNote.id}`
 
   const editor = useEditor(
     {
@@ -174,11 +163,6 @@ export function NoteEditor({
         setIsDirty(false)
         setSaveSuccess(true)
         setLastSavedAt(res.document?.updated_at || new Date().toISOString())
-        try {
-          window.localStorage.removeItem(draftStorageKey)
-        } catch {
-          // Ignore storage errors
-        }
         setTimeout(() => setSaveSuccess(false), 2500)
         return true
       }
@@ -186,62 +170,7 @@ export function NoteEditor({
     } finally {
       setIsSaving(false)
     }
-  }, [editor, isSaving, title, tags, initialNote.id, draftStorageKey])
-
-  // Check for newer local draft on mount
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      try {
-        const raw = window.localStorage.getItem(draftStorageKey)
-        if (!raw) return
-        const parsed = JSON.parse(raw) as LocalNoteDraft
-        const serverUpdatedMs = new Date(
-          initialNote.updated_at || initialNote.created_at
-        ).getTime()
-        if (parsed && parsed.savedAt > serverUpdatedMs) {
-          setPendingDraft(parsed)
-        } else {
-          window.localStorage.removeItem(draftStorageKey)
-        }
-      } catch {
-        // Ignore malformed draft
-      }
-    }, 0)
-    return () => window.clearTimeout(timer)
-  }, [draftStorageKey, initialNote.updated_at, initialNote.created_at])
-
-  // Persist local draft & debounced auto-save whenever dirty
-  useEffect(() => {
-    if (!isDirty || !editor) return
-
-    try {
-      const draft: LocalNoteDraft = {
-        title,
-        tags,
-        content: editor.getHTML(),
-        savedAt: Date.now(),
-      }
-      window.localStorage.setItem(draftStorageKey, JSON.stringify(draft))
-    } catch {
-      // Ignore storage quota errors
-    }
-
-    if (autoSaveTimerRef.current) {
-      window.clearTimeout(autoSaveTimerRef.current)
-    }
-
-    autoSaveTimerRef.current = window.setTimeout(() => {
-      if (!isSaving) {
-        handleSave()
-      }
-    }, 1500)
-
-    return () => {
-      if (autoSaveTimerRef.current) {
-        window.clearTimeout(autoSaveTimerRef.current)
-      }
-    }
-  }, [isDirty, editor, title, tags, isSaving, handleSave, draftStorageKey])
+  }, [editor, isSaving, title, tags, initialNote.id])
 
   // Keyboard shortcuts: Cmd+S to save, Cmd+F to find
   useEffect(() => {
@@ -276,24 +205,6 @@ export function NoteEditor({
       }
     },
   })
-
-  const handleRestoreDraft = () => {
-    if (!pendingDraft || !editor) return
-    setTitle(pendingDraft.title)
-    setTags(pendingDraft.tags || [])
-    editor.commands.setContent(pendingDraft.content || '')
-    setIsDirty(true)
-    setPendingDraft(null)
-  }
-
-  const handleDiscardDraft = () => {
-    try {
-      window.localStorage.removeItem(draftStorageKey)
-    } catch {
-      // Ignore
-    }
-    setPendingDraft(null)
-  }
 
   const handleExportPdf = async () => {
     if (isExporting) return
@@ -369,7 +280,7 @@ export function NoteEditor({
   )
 
   return (
-    <div className="flex flex-col h-full min-w-0 space-y-4">
+    <div className="flex flex-col h-[calc(100dvh-5.5rem)] md:h-[calc(100dvh-7.5rem)] w-full max-w-full min-w-0 gap-2 overflow-hidden">
       {/* Top Action Header */}
       <NoteHeader
         onBack={handleBack}
@@ -383,39 +294,23 @@ export function NoteEditor({
         onOpenDeleteConfirm={() => setDeleteConfirmOpen(true)}
       />
 
-      {/* Main Note Document Container */}
-      <div className="mx-auto w-full max-w-6xl flex-1 flex flex-col lg:flex-row gap-4 pb-12">
-        <div className="flex-1 min-w-0 max-w-4xl mx-auto w-full flex flex-col space-y-4">
-          {/* Local Draft Recovery Banner */}
-          {pendingDraft && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs">
-              <div className="flex items-center gap-2 text-amber-800 dark:text-amber-200">
-                <RotateCcw className="size-3.5 shrink-0" />
-                <span>
-                  A newer unsaved local draft was found from{' '}
-                  {new Date(pendingDraft.savedAt).toLocaleTimeString(undefined, {
-                    hour: 'numeric',
-                    minute: '2-digit',
-                  })}
-                  .
-                </span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="outline"
-                  onClick={handleDiscardDraft}
-                >
-                  Discard
-                </Button>
-                <Button type="button" size="xs" onClick={handleRestoreDraft}>
-                  Restore Draft
-                </Button>
-              </div>
-            </div>
-          )}
+      {/* Desktop Toolbar - docked at top for xl+ screens */}
+      <div className="z-20 w-full max-w-full min-w-0 shrink-0 hidden xl:block">
+        <TiptapToolbar
+          variant="desktop"
+          editor={editor}
+          onOpenAiScan={() => setAiScanOpen(true)}
+          findOpen={findOpen}
+          onToggleFind={() => setFindOpen((v) => !v)}
+          outlineOpen={outlineOpen}
+          onToggleOutline={() => setOutlineOpen((v) => !v)}
+        />
+      </div>
 
+      {/* Scrollable Note Document Viewport */}
+      <div className="relative flex-1 min-h-0 w-full max-w-full min-w-0 overflow-y-auto rounded-xl border bg-muted/20 p-2 sm:p-4 md:p-6">
+        <div className="mx-auto w-full max-w-6xl flex flex-col lg:flex-row gap-4 pb-6">
+          <div className="flex-1 min-w-0 max-w-4xl mx-auto w-full flex flex-col space-y-4">
           {/* Note Metadata Header: Title + Tags */}
         <div className="space-y-3 rounded-2xl border bg-card p-4 sm:p-6 shadow-2xs">
           {/* Inline Note Title */}
@@ -518,16 +413,6 @@ export function NoteEditor({
           </div>
         </div>
 
-        {/* Sticky Tiptap Formatting Toolbar */}
-        <TiptapToolbar
-          editor={editor}
-          onOpenAiScan={() => setAiScanOpen(true)}
-          findOpen={findOpen}
-          onToggleFind={() => setFindOpen((v) => !v)}
-          outlineOpen={outlineOpen}
-          onToggleOutline={() => setOutlineOpen((v) => !v)}
-        />
-
         {/* In-Note Find & Replace */}
         {editor && (
           <FindReplaceBar
@@ -613,6 +498,20 @@ export function NoteEditor({
             onClose={() => setOutlineOpen(false)}
           />
         )}
+        </div>
+      </div>
+
+      {/* Mobile Toolbar - docked at bottom for screens < xl */}
+      <div className="z-20 w-full max-w-full min-w-0 shrink-0 block xl:hidden">
+        <TiptapToolbar
+          variant="mobile"
+          editor={editor}
+          onOpenAiScan={() => setAiScanOpen(true)}
+          findOpen={findOpen}
+          onToggleFind={() => setFindOpen((v) => !v)}
+          outlineOpen={outlineOpen}
+          onToggleOutline={() => setOutlineOpen((v) => !v)}
+        />
       </div>
 
       {/* AI Multi-File & Page-Rotation Scanner Modal */}
@@ -641,6 +540,7 @@ export function NoteEditor({
             <Button
               variant="destructive"
               onClick={() => {
+                setIsDirty(false)
                 setUnsavedLeaveOpen(false)
                 router.push('/notes')
               }}

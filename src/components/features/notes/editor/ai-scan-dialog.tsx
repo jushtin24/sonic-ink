@@ -91,6 +91,7 @@ export function AiScanDialog({
   const [error, setError] = useState<string | null>(null)
   const [scanElapsedMs, setScanElapsedMs] = useState(0)
   const [scanProgress, setScanProgress] = useState<string | null>(null)
+  const [scanningCount, setScanningCount] = useState(0)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const abortControllerRef = useRef<AbortController | null>(null)
 
@@ -316,21 +317,34 @@ export function AiScanDialog({
     setError(null)
     setScanElapsedMs(0)
     setScanProgress(null)
+    setScanningCount(selectedPages.length)
     setIsScanning(true)
 
-    const scannedIds = new Set(selectedPages.map((p) => p.id))
+    const totalSelected = selectedPages.length
+    const pageHtmlResults = new Array<string>(totalSelected).fill('')
+    const finishedIds = new Set<string>()
+    const ocrEntries: Array<{ index: number; item: ScanPageItem }> = []
 
     try {
-      const pageHtmlResults = new Array<string>(selectedPages.length).fill('')
-      const ocrEntries: Array<{ index: number; item: ScanPageItem }> = []
+      const instantIds = new Set<string>()
 
       selectedPages.forEach((item, index) => {
         if (item.hasSelectableText && item.extractedHtml) {
           pageHtmlResults[index] = item.extractedHtml
+          instantIds.add(item.id)
+          finishedIds.add(item.id)
         } else {
           ocrEntries.push({ index, item })
         }
       })
+
+      if (instantIds.size > 0) {
+        setPages((prev) =>
+          prev.map((p) =>
+            instantIds.has(p.id) ? { ...p, scanned: true, selected: false } : p
+          )
+        )
+      }
 
       if (ocrEntries.length > 0) {
         // Rotate only the pages that require AI OCR in parallel
@@ -345,6 +359,7 @@ export function AiScanDialog({
               : rotatedDataUrl
 
             return {
+              id: item.id,
               index,
               payload: {
                 sourceFileName: item.sourceFileName,
@@ -357,6 +372,18 @@ export function AiScanDialog({
         )
 
         if (controller.signal.aborted) {
+          const partialHtml = pageHtmlResults.filter(Boolean).join('\n<hr />\n')
+          if (partialHtml) {
+            onInsertExtractedHtml(partialHtml)
+          }
+          toast.add({
+            title: 'Scan Cancelled',
+            description:
+              finishedIds.size > 0
+                ? 'AI scanning was cancelled. Completed pages were inserted into your note.'
+                : 'AI scanning was cancelled.',
+            type: 'info',
+          })
           return
         }
 
@@ -375,7 +402,9 @@ export function AiScanDialog({
         }
 
         for (let start = 0; start < batches.length; start += CONCURRENCY) {
-          if (controller.signal.aborted) return
+          if (controller.signal.aborted) {
+            throw new DOMException('Aborted', 'AbortError')
+          }
 
           const windowBatches = batches.slice(start, start + CONCURRENCY)
           await Promise.all(
@@ -406,6 +435,18 @@ export function AiScanDialog({
 
               // Store the batch HTML at the first page index of the batch to preserve order
               pageHtmlResults[batch[0].index] = result.html
+
+              // Actively mark finished pages in this batch as green (scanned) and deselect them
+              const batchIds = new Set(batch.map((entry) => entry.id))
+              batchIds.forEach((id) => finishedIds.add(id))
+              setPages((prev) =>
+                prev.map((p) =>
+                  batchIds.has(p.id)
+                    ? { ...p, scanned: true, selected: false }
+                    : p
+                )
+              )
+
               completedBatches += 1
               if (batches.length > 1) {
                 setScanProgress(
@@ -426,14 +467,7 @@ export function AiScanDialog({
       // Insert extracted text into the note editor
       onInsertExtractedHtml(combinedHtml)
 
-      // Mark scanned pages as finished (green border + Scanned badge) and deselect them
-      setPages((prev) =>
-        prev.map((p) =>
-          scannedIds.has(p.id) ? { ...p, scanned: true, selected: false } : p
-        )
-      )
-
-      const instantCount = selectedPages.length - ocrEntries.length
+      const instantCount = totalSelected - ocrEntries.length
       toast.add({
         title:
           ocrEntries.length === 0
@@ -441,8 +475,8 @@ export function AiScanDialog({
             : 'AI Scan Complete',
         description:
           ocrEntries.length === 0
-            ? `Extracted selectable text from ${scannedIds.size} ${
-                scannedIds.size === 1 ? 'page' : 'pages'
+            ? `Extracted selectable text from ${totalSelected} ${
+                totalSelected === 1 ? 'page' : 'pages'
               } directly into your note.`
             : instantCount > 0
             ? `Extracted ${instantCount} text ${
@@ -450,33 +484,44 @@ export function AiScanDialog({
               } + ${ocrEntries.length} OCR ${
                 ocrEntries.length === 1 ? 'page' : 'pages'
               } into your note.`
-            : `Scanned ${scannedIds.size} ${
-                scannedIds.size === 1 ? 'page' : 'pages'
+            : `Scanned ${totalSelected} ${
+                totalSelected === 1 ? 'page' : 'pages'
               } and inserted into your note.`,
         type: 'success',
       })
-
-      onOpenChange(false)
     } catch (err: unknown) {
+      const partialHtml = pageHtmlResults.filter(Boolean).join('\n<hr />\n')
+      if (partialHtml) {
+        onInsertExtractedHtml(partialHtml)
+      }
+
       if (
         (err instanceof Error && err.name === 'AbortError') ||
         controller.signal.aborted
       ) {
         toast.add({
           title: 'Scan Cancelled',
-          description: 'AI scanning was cancelled.',
+          description:
+            finishedIds.size > 0
+              ? 'AI scanning was cancelled. Completed pages were inserted into your note.'
+              : 'AI scanning was cancelled.',
           type: 'info',
         })
         return
       }
-      setError(
+      const baseError =
         err instanceof Error
           ? err.message
           : 'An error occurred while scanning with AI.'
+      setError(
+        finishedIds.size > 0
+          ? `${baseError} (Completed pages were still inserted into your note.)`
+          : baseError
       )
     } finally {
       abortControllerRef.current = null
       setScanProgress(null)
+      setScanningCount(0)
       setIsScanning(false)
     }
   }
@@ -857,8 +902,8 @@ export function AiScanDialog({
                 <>
                   <Loader2 className="size-4 animate-spin" />
                   <span>
-                    Scanning {selectedPages.length}{' '}
-                    {selectedPages.length === 1 ? 'page' : 'pages'} with AI...
+                    Scanning {scanningCount}{' '}
+                    {scanningCount === 1 ? 'page' : 'pages'} with AI...
                   </span>
                 </>
               ) : (

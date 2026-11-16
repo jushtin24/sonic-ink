@@ -54,7 +54,7 @@ export function NoteOutline({ editor, open, onClose }: NoteOutlineProps) {
   }
 
   return (
-    <aside className="w-full lg:w-60 shrink-0 rounded-2xl border bg-card p-3.5 shadow-2xs space-y-2.5 self-start lg:sticky lg:top-16">
+    <aside className="w-full lg:w-60 shrink-0 rounded-2xl border bg-card p-3.5 shadow-2xs space-y-2.5 self-start lg:sticky lg:top-0">
       <div className="flex items-center justify-between border-b pb-2">
         <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
           <ListTree className="size-3.5 text-primary" />

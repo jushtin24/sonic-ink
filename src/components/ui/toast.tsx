@@ -137,7 +137,10 @@ function ToastIcon({ type }: { type: string | undefined }) {
 
   if (type === "success") {
     icon = (
-      <CircleCheckIcon aria-hidden="true" />
+      <CircleCheckIcon
+        className="text-emerald-600 dark:text-emerald-400"
+        aria-hidden="true"
+      />
     )
   }
 
