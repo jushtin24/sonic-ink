@@ -1,4 +1,5 @@
 import { Node, mergeAttributes } from '@tiptap/core'
+import { TextSelection } from '@tiptap/pm/state'
 
 export interface ColumnLayoutOptions {
   HTMLAttributes: Record<string, unknown>
@@ -19,6 +20,10 @@ declare module '@tiptap/core' {
        * Remove the entire multi-column block
        */
       deleteColumns: () => ReturnType
+      /**
+       * Insert a paragraph after the current multi-column block and move cursor there
+       */
+      exitColumns: () => ReturnType
     }
   }
 }
@@ -129,6 +134,28 @@ export const ColumnBlock = Node.create<ColumnLayoutOptions>({
         () =>
         ({ commands }) => {
           return commands.deleteNode(this.name)
+        },
+
+      exitColumns:
+        () =>
+        ({ state, dispatch }) => {
+          const { $from } = state.selection
+          for (let d = $from.depth; d > 0; d--) {
+            const node = $from.node(d)
+            if (node.type.name === 'columnBlock') {
+              const afterPos = $from.after(d)
+              const paragraphType = state.schema.nodes.paragraph
+              if (!paragraphType) return false
+              if (dispatch) {
+                const tr = state.tr.insert(afterPos, paragraphType.create())
+                const resolvedPos = tr.doc.resolve(afterPos + 1)
+                tr.setSelection(TextSelection.near(resolvedPos))
+                dispatch(tr.scrollIntoView())
+              }
+              return true
+            }
+          }
+          return false
         },
     }
   },

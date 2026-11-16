@@ -3,6 +3,43 @@ import { GoogleGenAI } from '@google/genai'
 import { createClient } from '@/src/lib/supabase/server'
 import type { ScanPagePayload } from '@/src/types/notes'
 
+function normalizeScannedHtml(rawHtml: string): string {
+  let html = rawHtml.trim()
+
+  // Strip accidental markdown code fences
+  html = html
+    .replace(/^```(?:html)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim()
+
+  // Strip document-level wrappers if emitted
+  html = html
+    .replace(/<!doctype[^>]*>/gi, '')
+    .replace(/<head[\s\S]*?<\/head>/gi, '')
+    .replace(/<\/?(?:html|body)[^>]*>/gi, '')
+
+  // Normalize <h1> down to <h2> and strip <div>/<span> wrappers
+  html = html
+    .replace(/<h1(\b[^>]*)>/gi, '<h2$1>')
+    .replace(/<\/h1>/gi, '</h2>')
+    .replace(/<\/?(?:div|span)[^>]*>/gi, '')
+
+  // Ensure table cells contain <p>...</p> for Tiptap TableKit compatibility
+  html = html.replace(
+    /<(td|th)(\b[^>]*)>([\s\S]*?)<\/\1>/gi,
+    (_match, tag: string, attrs: string, inner: string) => {
+      const trimmed = inner.trim()
+      if (!trimmed) return `<${tag}${attrs}><p></p></${tag}>`
+      if (/^<(?:p|ul|ol|blockquote|pre|h[23])\b/i.test(trimmed)) {
+        return `<${tag}${attrs}>${trimmed}</${tag}>`
+      }
+      return `<${tag}${attrs}><p>${trimmed}</p></${tag}>`
+    }
+  )
+
+  return html.trim()
+}
+
 export async function POST(request: Request) {
   try {
     // 1. Authenticate user with Supabase
@@ -59,11 +96,13 @@ export async function POST(request: Request) {
 Extract all readable text accurately from the provided document pages or images in the exact order they are given.
 
 Formatting rules:
-- Output clean, semantic HTML suitable for direct insertion into a Tiptap editor.
+- Output ONLY clean, semantic HTML suitable for direct insertion into a Tiptap editor. Do NOT include any conversational intro, commentary, or summary.
 - Allowed HTML tags ONLY: <h2>, <h3>, <p>, <ul>, <ol>, <li>, <strong>, <em>, <blockquote>, <pre><code>, <hr>, <table>, <thead>, <tbody>, <tr>, <th>, <td>.
+- Do NOT use <h1>, <div>, <span>, <br>, inline styles, or classes.
 - Do NOT wrap the output in \`\`\`html or markdown code fences, and do NOT include <html>, <head>, or <body> tags.
+- Inside <th> and <td> cells, wrap cell text in <p>...</p> (e.g. <td><p>Value</p></td>).
 - Preserve headings, bulleted/numbered lists, tables, bold key terms, and paragraph breaks so the extracted text is well-structured and easy to study.
-- If multiple pages/files are provided, flow the content naturally or separate distinct sections cleanly.`,
+- If multiple pages/files are provided, flow the content naturally or separate distinct sections with <hr>.`,
       },
     ]
 
@@ -92,22 +131,31 @@ Formatting rules:
     const response = await ai.models.generateContent({
       model: 'gemini-3.8-flash',
       contents,
+      config: {
+        abortSignal: request.signal,
+        thinkingConfig: {
+          thinkingBudget: 0,
+        },
+        temperature: 0.1,
+      },
     })
 
-    let extractedHtml = (response.text || '').trim()
-
-    // Strip accidental markdown code fences if the model included them
-    extractedHtml = extractedHtml
-      .replace(/^```html\s*/i, '')
-      .replace(/^```\s*/i, '')
-      .replace(/\s*```$/, '')
-      .trim()
+    const extractedHtml = normalizeScannedHtml(response.text || '')
 
     return NextResponse.json({
       success: true,
       html: extractedHtml,
     })
   } catch (err: unknown) {
+    if (
+      err instanceof Error &&
+      (err.name === 'AbortError' || request.signal.aborted)
+    ) {
+      return NextResponse.json(
+        { success: false, error: 'Scan cancelled.' },
+        { status: 499 }
+      )
+    }
     console.error('Error in AI note scan route:', err)
     return NextResponse.json(
       {

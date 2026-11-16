@@ -33,6 +33,8 @@ export interface ScanPageItem {
   rotation: PageRotation
   selected: boolean
   scanned?: boolean
+  hasSelectableText?: boolean
+  extractedHtml?: string
 }
 
 export interface ScanPagePayload {
