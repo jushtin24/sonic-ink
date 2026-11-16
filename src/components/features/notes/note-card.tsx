@@ -32,6 +32,7 @@ import {
 import { NoteDocument } from '@/src/types/notes'
 import { deleteNoteDocument } from '@/src/app/actions/notes'
 import { EditNoteDialog } from './edit-note-dialog'
+import { exportNotePdfWithToast } from './note-pdf-export'
 import {
   NotebookText,
   MoreVertical,
@@ -40,6 +41,7 @@ import {
   Loader2,
   Calendar,
   AlignLeft,
+  FileDown,
 } from 'lucide-react'
 
 interface NoteCardProps {
@@ -59,7 +61,23 @@ export function NoteCard({
 }: NoteCardProps) {
   const [editOpen, setEditOpen] = useState(false)
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)
+  const [isExporting, setIsExporting] = useState(false)
   const [isDeleting, startDeleteTransition] = useTransition()
+
+  const handleExportPdf = async () => {
+    if (isExporting) return
+    setIsExporting(true)
+    try {
+      await exportNotePdfWithToast({
+        title: note.title,
+        tags: note.tags,
+        content: note.content,
+        updatedAt: note.updated_at || note.created_at,
+      })
+    } finally {
+      setIsExporting(false)
+    }
+  }
 
   const formatDate = (dateStr: string) => {
     try {
@@ -139,6 +157,14 @@ export function NoteCard({
                 >
                   <Pencil className="mr-2 size-4" />
                   <span>Rename & Tags</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={handleExportPdf}
+                  disabled={isExporting}
+                  className="cursor-pointer"
+                >
+                  <FileDown className="mr-2 size-4" />
+                  <span>{isExporting ? 'Exporting...' : 'Export as PDF'}</span>
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem

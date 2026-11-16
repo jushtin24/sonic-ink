@@ -2,6 +2,7 @@
 // https://tailwindcss.com/docs/font-family
 import type { Metadata } from "next";
 import { Inter } from "next/font/google";
+import { Toaster } from "@/src/components/ui/toast";
 import "./globals.css";
 
 const fontSans = Inter({
@@ -30,6 +31,7 @@ export default function RootLayout({
         className={`${fontSans.variable} min-h-full flex flex-col font-sans`}
       >
         {children}
+        <Toaster />
       </body>
     </html>
   );

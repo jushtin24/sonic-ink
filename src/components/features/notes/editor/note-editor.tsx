@@ -3,11 +3,10 @@
 import * as React from 'react'
 import { useState, useEffect, useCallback, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { useEditor, EditorContent } from '@tiptap/react'
+import { useEditor, useEditorState, EditorContent } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import Placeholder from '@tiptap/extension-placeholder'
 import Highlight from '@tiptap/extension-highlight'
-import Underline from '@tiptap/extension-underline'
 import TaskList from '@tiptap/extension-task-list'
 import TaskItem from '@tiptap/extension-task-item'
 import { TableKit } from '@tiptap/extension-table'
@@ -17,6 +16,11 @@ import { updateNoteDocument, deleteNoteDocument } from '@/src/app/actions/notes'
 import { NoteHeader } from './note-header'
 import { TiptapToolbar } from './tiptap-toolbar'
 import { AiScanDialog } from './ai-scan-dialog'
+import { NoteBubbleMenu } from './note-bubble-menu'
+import { SlashCommandMenu } from './slash-command-menu'
+import { FindReplaceBar } from './find-replace-bar'
+import { NoteOutline } from './note-outline'
+import { exportNotePdfWithToast } from '../note-pdf-export'
 import { Badge } from '@/src/components/ui/badge'
 import { Button } from '@/src/components/ui/button'
 import {
@@ -38,6 +42,8 @@ import {
   X,
   Loader2,
   Trash2,
+  CornerDownLeft,
+  Columns2,
 } from 'lucide-react'
 
 const EDITOR_EXTENSIONS = [
@@ -45,15 +51,22 @@ const EDITOR_EXTENSIONS = [
     heading: {
       levels: [1, 2, 3],
     },
+    link: {
+      openOnClick: false,
+      autolink: true,
+      defaultProtocol: 'https',
+      HTMLAttributes: {
+        class: 'text-primary underline underline-offset-2 cursor-pointer',
+      },
+    },
   }),
   Placeholder.configure({
     placeholder:
-      'Start writing your note here, or click "AI Scan PDF / Image" above to extract text from files...',
+      'Start writing, type "/" for commands, or click "AI Scan PDF / Image" above...',
   }),
   Highlight.configure({
-    multicolor: false,
+    multicolor: true,
   }),
-  Underline,
   TaskList,
   TaskItem.configure({
     nested: true,
@@ -85,9 +98,15 @@ export function NoteEditor({
 
   const [isDirty, setIsDirty] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
+  const [isExporting, setIsExporting] = useState(false)
   const [saveSuccess, setSaveSuccess] = useState(false)
+  const [lastSavedAt, setLastSavedAt] = useState<string | null>(
+    initialNote.updated_at || initialNote.created_at || null
+  )
 
   const [aiScanOpen, setAiScanOpen] = useState(false)
+  const [findOpen, setFindOpen] = useState(false)
+  const [outlineOpen, setOutlineOpen] = useState(false)
   const [unsavedLeaveOpen, setUnsavedLeaveOpen] = useState(false)
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)
   const [isDeleting, startDeleteTransition] = useTransition()
@@ -143,6 +162,7 @@ export function NoteEditor({
         setTitle(cleanTitle)
         setIsDirty(false)
         setSaveSuccess(true)
+        setLastSavedAt(res.document?.updated_at || new Date().toISOString())
         setTimeout(() => setSaveSuccess(false), 2500)
         return true
       }
@@ -152,7 +172,7 @@ export function NoteEditor({
     }
   }, [editor, isSaving, title, tags, initialNote.id])
 
-  // Keyboard shortcut Cmd+S / Ctrl+S to save
+  // Keyboard shortcuts: Cmd+S to save, Cmd+F to find
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
@@ -160,11 +180,46 @@ export function NoteEditor({
         if (isDirty && !isSaving) {
           handleSave()
         }
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
+        e.preventDefault()
+        setFindOpen(true)
       }
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [isDirty, isSaving, handleSave])
+
+  const editorMetrics = useEditorState({
+    editor,
+    selector: (ctx) => {
+      const ed = ctx.editor
+      if (!ed) {
+        return { words: 0, characters: 0, isColumns: false }
+      }
+      const text = ed.getText({ blockSeparator: ' ' }).trim()
+      const words = text ? text.split(/\s+/).filter(Boolean).length : 0
+      return {
+        words,
+        characters: text.length,
+        isColumns: ed.isActive('columnBlock'),
+      }
+    },
+  })
+
+  const handleExportPdf = async () => {
+    if (isExporting) return
+    setIsExporting(true)
+    try {
+      await exportNotePdfWithToast({
+        title,
+        tags,
+        content: editor ? editor.getHTML() : initialNote.content,
+        updatedAt: lastSavedAt || initialNote.updated_at,
+      })
+    } finally {
+      setIsExporting(false)
+    }
+  }
 
   const handleAddTag = (rawTag: string) => {
     const normalized = rawTag.trim().toLowerCase()
@@ -184,7 +239,18 @@ export function NoteEditor({
 
   const handleInsertExtractedHtml = (extractedHtml: string) => {
     if (!editor) return
-    editor.chain().focus().insertContent(extractedHtml).run()
+    const trimmed = extractedHtml.trim()
+    if (!trimmed) return
+
+    editor
+      .chain()
+      .focus()
+      .insertContent(trimmed, {
+        parseOptions: {
+          preserveWhitespace: false,
+        },
+      })
+      .run()
     setIsDirty(true)
     setSaveSuccess(false)
   }
@@ -214,20 +280,38 @@ export function NoteEditor({
   )
 
   return (
-    <div className="flex flex-col h-full min-w-0 space-y-4">
+    <div className="flex flex-col h-[calc(100dvh-5.5rem)] md:h-[calc(100dvh-7.5rem)] w-full max-w-full min-w-0 gap-2 overflow-hidden">
       {/* Top Action Header */}
       <NoteHeader
         onBack={handleBack}
         isDirty={isDirty}
         isSaving={isSaving}
+        isExporting={isExporting}
         saveSuccess={saveSuccess}
+        lastSavedAt={lastSavedAt}
         onSave={handleSave}
+        onExportPdf={handleExportPdf}
         onOpenDeleteConfirm={() => setDeleteConfirmOpen(true)}
       />
 
-      {/* Main Note Document Container */}
-      <div className="mx-auto w-full max-w-4xl flex-1 flex flex-col space-y-4 pb-12">
-        {/* Note Metadata Header: Title + Tags */}
+      {/* Desktop Toolbar - docked at top for xl+ screens */}
+      <div className="z-20 w-full max-w-full min-w-0 shrink-0 hidden xl:block">
+        <TiptapToolbar
+          variant="desktop"
+          editor={editor}
+          onOpenAiScan={() => setAiScanOpen(true)}
+          findOpen={findOpen}
+          onToggleFind={() => setFindOpen((v) => !v)}
+          outlineOpen={outlineOpen}
+          onToggleOutline={() => setOutlineOpen((v) => !v)}
+        />
+      </div>
+
+      {/* Scrollable Note Document Viewport */}
+      <div className="relative flex-1 min-h-0 w-full max-w-full min-w-0 overflow-y-auto rounded-xl border bg-muted/20 p-2 sm:p-4 md:p-6">
+        <div className="mx-auto w-full max-w-6xl flex flex-col lg:flex-row gap-4 pb-6">
+          <div className="flex-1 min-w-0 max-w-4xl mx-auto w-full flex flex-col space-y-4">
+          {/* Note Metadata Header: Title + Tags */}
         <div className="space-y-3 rounded-2xl border bg-card p-4 sm:p-6 shadow-2xs">
           {/* Inline Note Title */}
           <input
@@ -329,19 +413,105 @@ export function NoteEditor({
           </div>
         </div>
 
-        {/* Sticky Tiptap Formatting Toolbar */}
-        <TiptapToolbar
-          editor={editor}
-          onOpenAiScan={() => setAiScanOpen(true)}
-        />
+        {/* In-Note Find & Replace */}
+        {editor && (
+          <FindReplaceBar
+            editor={editor}
+            open={findOpen}
+            onClose={() => setFindOpen(false)}
+          />
+        )}
+
+        {/* Contextual Column Block Quick Bar */}
+        {editor && editorMetrics?.isColumns && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/25 bg-primary/5 px-3 py-1.5 text-xs">
+            <div className="flex items-center gap-1.5 font-medium text-foreground">
+              <Columns2 className="size-3.5 text-primary" />
+              <span>Multi-Column Block</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => editor.chain().focus().addColumnBlockItem().run()}
+                className="h-7 gap-1 text-xs"
+              >
+                <Plus className="size-3" />
+                <span>Add Column</span>
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => editor.chain().focus().exitColumns().run()}
+                className="h-7 gap-1 text-xs"
+              >
+                <CornerDownLeft className="size-3" />
+                <span>Exit Below</span>
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => editor.chain().focus().deleteColumns().run()}
+                className="h-7 gap-1 text-xs text-destructive hover:text-destructive hover:bg-destructive/10"
+              >
+                <Trash2 className="size-3" />
+                <span>Delete</span>
+              </Button>
+            </div>
+          </div>
+        )}
 
         {/* Tiptap Rich-Text Editor Surface */}
         <div
           onClick={() => editor?.commands.focus()}
-          className="flex-1 rounded-2xl border bg-card p-5 sm:p-8 shadow-2xs cursor-text"
+          className="flex-1 flex flex-col rounded-2xl border bg-card p-5 sm:p-8 shadow-2xs cursor-text"
         >
-          <EditorContent editor={editor} />
+          {editor && <NoteBubbleMenu editor={editor} />}
+          {editor && <SlashCommandMenu editor={editor} />}
+          <div className="flex-1">
+            <EditorContent editor={editor} />
+          </div>
+
+          {/* Word & Character Count Footer */}
+          <div className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3 text-[11px] text-muted-foreground select-none">
+            <span>
+              {editorMetrics?.words ?? 0}{' '}
+              {editorMetrics?.words === 1 ? 'word' : 'words'} ·{' '}
+              {editorMetrics?.characters ?? 0} characters
+            </span>
+            <span>Tip: Type &ldquo;/&rdquo; to insert blocks</span>
+          </div>
         </div>
+        </div>
+
+        {/* Collapsible Document Outline */}
+        {editor && (
+          <NoteOutline
+            editor={editor}
+            open={outlineOpen}
+            onClose={() => setOutlineOpen(false)}
+          />
+        )}
+        </div>
+      </div>
+
+      {/* Mobile Toolbar - docked at bottom for screens < xl */}
+      <div className="z-20 w-full max-w-full min-w-0 shrink-0 block xl:hidden">
+        <TiptapToolbar
+          variant="mobile"
+          editor={editor}
+          onOpenAiScan={() => setAiScanOpen(true)}
+          findOpen={findOpen}
+          onToggleFind={() => setFindOpen((v) => !v)}
+          outlineOpen={outlineOpen}
+          onToggleOutline={() => setOutlineOpen((v) => !v)}
+        />
       </div>
 
       {/* AI Multi-File & Page-Rotation Scanner Modal */}
@@ -370,6 +540,7 @@ export function NoteEditor({
             <Button
               variant="destructive"
               onClick={() => {
+                setIsDirty(false)
                 setUnsavedLeaveOpen(false)
                 router.push('/notes')
               }}
