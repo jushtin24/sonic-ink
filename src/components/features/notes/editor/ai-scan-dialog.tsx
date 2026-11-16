@@ -13,6 +13,8 @@ import {
 } from '@/src/components/ui/dialog'
 import { Button } from '@/src/components/ui/button'
 import { Badge } from '@/src/components/ui/badge'
+import { toast } from '@/src/components/ui/toast'
+import { extractHtmlFromPdfTextContent } from '@/src/lib/pdf-text-extractor'
 import { ScanPageItem, PageRotation, ScanPagePayload } from '@/src/types/notes'
 import {
   Sparkles,
@@ -28,6 +30,7 @@ import {
   CheckSquare,
   Square,
   Timer,
+  X,
 } from 'lucide-react'
 import { cn } from 'cn'
 
@@ -86,11 +89,16 @@ export function AiScanDialog({
   const [isScanning, setIsScanning] = useState(false)
   const [isDragging, setIsDragging] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [scanSuccessMessage, setScanSuccessMessage] = useState<string | null>(
-    null
-  )
   const [scanElapsedMs, setScanElapsedMs] = useState(0)
+  const [scanProgress, setScanProgress] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const abortControllerRef = useRef<AbortController | null>(null)
+
+  useEffect(() => {
+    return () => {
+      abortControllerRef.current?.abort()
+    }
+  }, [])
 
   useEffect(() => {
     if (!isScanning) return
@@ -119,7 +127,6 @@ export function AiScanDialog({
     if (filesArray.length === 0) return
 
     setError(null)
-    setScanSuccessMessage(null)
     setIsLoadingFiles(true)
 
     try {
@@ -155,7 +162,7 @@ export function AiScanDialog({
 
           for (let pageNum = 1; pageNum <= pdfDoc.numPages; pageNum++) {
             const page = await pdfDoc.getPage(pageNum)
-            const viewport = page.getViewport({ scale: 1.6 })
+            const viewport = page.getViewport({ scale: 1.4 })
             const canvas = window.document.createElement('canvas')
             const ctx = canvas.getContext('2d')
             if (!ctx) continue
@@ -163,13 +170,19 @@ export function AiScanDialog({
             canvas.width = viewport.width
             canvas.height = viewport.height
 
-            await page.render({
-              canvasContext: ctx,
-              viewport,
-              canvas,
-            }).promise
+            const [, textContent] = await Promise.all([
+              page.render({
+                canvasContext: ctx,
+                viewport,
+                canvas,
+              }).promise,
+              page.getTextContent(),
+            ])
 
-            const dataUrl = canvas.toDataURL('image/jpeg', 0.88)
+            const { hasSelectableText, html: extractedHtml } =
+              extractHtmlFromPdfTextContent(textContent)
+
+            const dataUrl = canvas.toDataURL('image/jpeg', 0.85)
             newPageItems.push({
               id: crypto.randomUUID(),
               sourceFileName: file.name,
@@ -178,6 +191,8 @@ export function AiScanDialog({
               rotation: 0,
               selected: true,
               scanned: false,
+              hasSelectableText,
+              extractedHtml: hasSelectableText ? extractedHtml : undefined,
             })
           }
         } else if (isImage) {
@@ -186,8 +201,8 @@ export function AiScanDialog({
             reader.onload = () => {
               const img = new window.Image()
               img.onload = () => {
-                // Downscale excessively large photos to max 1800px dimension for fast upload
-                const maxDim = 1800
+                // Downscale excessively large photos to max 1600px dimension for fast upload
+                const maxDim = 1600
                 let w = img.width
                 let h = img.height
                 if (w > maxDim || h > maxDim) {
@@ -205,7 +220,7 @@ export function AiScanDialog({
                 const ctx = canvas.getContext('2d')
                 if (ctx) {
                   ctx.drawImage(img, 0, 0, w, h)
-                  resolve(canvas.toDataURL('image/jpeg', 0.9))
+                  resolve(canvas.toDataURL('image/jpeg', 0.85))
                 } else {
                   resolve(reader.result as string)
                 }
@@ -274,7 +289,14 @@ export function AiScanDialog({
   const handleClearAll = () => {
     setPages([])
     setError(null)
-    setScanSuccessMessage(null)
+  }
+
+  const handleRemovePage = (id: string) => {
+    setPages((prev) => prev.filter((p) => p.id !== id))
+  }
+
+  const handleCancelScan = () => {
+    abortControllerRef.current?.abort()
   }
 
   const selectedPages = pages.filter((p) => p.selected)
@@ -288,76 +310,173 @@ export function AiScanDialog({
       return
     }
 
+    const controller = new AbortController()
+    abortControllerRef.current = controller
+
     setError(null)
-    setScanSuccessMessage(null)
     setScanElapsedMs(0)
+    setScanProgress(null)
     setIsScanning(true)
 
     const scannedIds = new Set(selectedPages.map((p) => p.id))
 
     try {
-      const payloadPages: ScanPagePayload[] = []
+      const pageHtmlResults = new Array<string>(selectedPages.length).fill('')
+      const ocrEntries: Array<{ index: number; item: ScanPageItem }> = []
 
-      for (const item of selectedPages) {
-        const rotatedDataUrl = await rotateImageDataUrl(
-          item.dataUrl,
-          item.rotation
-        )
-        const base64Data = rotatedDataUrl.includes(',')
-          ? rotatedDataUrl.split(',')[1]
-          : rotatedDataUrl
-
-        payloadPages.push({
-          sourceFileName: item.sourceFileName,
-          pageNumber: item.pageNumber,
-          mimeType: 'image/jpeg',
-          base64Data,
-        })
-      }
-
-      const response = await fetch('/api/notes/scan', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ pages: payloadPages }),
+      selectedPages.forEach((item, index) => {
+        if (item.hasSelectableText && item.extractedHtml) {
+          pageHtmlResults[index] = item.extractedHtml
+        } else {
+          ocrEntries.push({ index, item })
+        }
       })
 
-      const result = (await response.json()) as {
-        success: boolean
-        html?: string
-        error?: string
+      if (ocrEntries.length > 0) {
+        // Rotate only the pages that require AI OCR in parallel
+        const payloadEntries = await Promise.all(
+          ocrEntries.map(async ({ index, item }) => {
+            const rotatedDataUrl = await rotateImageDataUrl(
+              item.dataUrl,
+              item.rotation
+            )
+            const base64Data = rotatedDataUrl.includes(',')
+              ? rotatedDataUrl.split(',')[1]
+              : rotatedDataUrl
+
+            return {
+              index,
+              payload: {
+                sourceFileName: item.sourceFileName,
+                pageNumber: item.pageNumber,
+                mimeType: 'image/jpeg',
+                base64Data,
+              } satisfies ScanPagePayload,
+            }
+          })
+        )
+
+        if (controller.signal.aborted) {
+          return
+        }
+
+        // Split OCR pages into batches of 3 and run up to 2 batches concurrently
+        const BATCH_SIZE = 3
+        const CONCURRENCY = 2
+        const batches: Array<typeof payloadEntries> = []
+        for (let i = 0; i < payloadEntries.length; i += BATCH_SIZE) {
+          batches.push(payloadEntries.slice(i, i + BATCH_SIZE))
+        }
+
+        let completedBatches = 0
+
+        if (batches.length > 1) {
+          setScanProgress(`0/${batches.length} OCR batches`)
+        }
+
+        for (let start = 0; start < batches.length; start += CONCURRENCY) {
+          if (controller.signal.aborted) return
+
+          const windowBatches = batches.slice(start, start + CONCURRENCY)
+          await Promise.all(
+            windowBatches.map(async (batch) => {
+              const response = await fetch('/api/notes/scan', {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                  pages: batch.map((entry) => entry.payload),
+                }),
+                signal: controller.signal,
+              })
+
+              const result = (await response.json()) as {
+                success: boolean
+                html?: string
+                error?: string
+              }
+
+              if (!response.ok || !result.success || !result.html) {
+                throw new Error(
+                  result.error ||
+                    'Failed to extract text from the uploaded files.'
+                )
+              }
+
+              // Store the batch HTML at the first page index of the batch to preserve order
+              pageHtmlResults[batch[0].index] = result.html
+              completedBatches += 1
+              if (batches.length > 1) {
+                setScanProgress(
+                  `${completedBatches}/${batches.length} OCR batches`
+                )
+              }
+            })
+          )
+        }
       }
 
-      if (!response.ok || !result.success || !result.html) {
-        setError(
-          result.error || 'Failed to extract text from the uploaded files.'
-        )
+      const combinedHtml = pageHtmlResults.filter(Boolean).join('\n<hr />\n')
+      if (!combinedHtml) {
+        setError('No readable text was extracted from the selected pages.')
         return
       }
 
       // Insert extracted text into the note editor
-      onInsertExtractedHtml(result.html)
+      onInsertExtractedHtml(combinedHtml)
 
-      // Mark scanned pages as finished (green border + Scanned badge) and deselect them so user knows they are done
+      // Mark scanned pages as finished (green border + Scanned badge) and deselect them
       setPages((prev) =>
         prev.map((p) =>
           scannedIds.has(p.id) ? { ...p, scanned: true, selected: false } : p
         )
       )
 
-      setScanSuccessMessage(
-        `Scanned ${scannedIds.size} ${
-          scannedIds.size === 1 ? 'page' : 'pages'
-        } and inserted text into your note!`
-      )
+      const instantCount = selectedPages.length - ocrEntries.length
+      toast.add({
+        title:
+          ocrEntries.length === 0
+            ? 'Instant PDF Extract Complete'
+            : 'AI Scan Complete',
+        description:
+          ocrEntries.length === 0
+            ? `Extracted selectable text from ${scannedIds.size} ${
+                scannedIds.size === 1 ? 'page' : 'pages'
+              } directly into your note.`
+            : instantCount > 0
+            ? `Extracted ${instantCount} text ${
+                instantCount === 1 ? 'page' : 'pages'
+              } + ${ocrEntries.length} OCR ${
+                ocrEntries.length === 1 ? 'page' : 'pages'
+              } into your note.`
+            : `Scanned ${scannedIds.size} ${
+                scannedIds.size === 1 ? 'page' : 'pages'
+              } and inserted into your note.`,
+        type: 'success',
+      })
+
+      onOpenChange(false)
     } catch (err: unknown) {
+      if (
+        (err instanceof Error && err.name === 'AbortError') ||
+        controller.signal.aborted
+      ) {
+        toast.add({
+          title: 'Scan Cancelled',
+          description: 'AI scanning was cancelled.',
+          type: 'info',
+        })
+        return
+      }
       setError(
         err instanceof Error
           ? err.message
           : 'An error occurred while scanning with AI.'
       )
     } finally {
+      abortControllerRef.current = null
+      setScanProgress(null)
       setIsScanning(false)
     }
   }
@@ -371,7 +490,7 @@ export function AiScanDialog({
         }
       }}
     >
-      <DialogContent className="sm:max-w-4xl lg:max-w-5xl max-h-[90vh] flex flex-col overflow-hidden">
+      <DialogContent className="sm:max-w-4xl lg:max-w-5xl max-h-[90vh] flex flex-col min-h-0 overflow-hidden">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Sparkles className="size-5 text-primary" />
@@ -396,28 +515,10 @@ export function AiScanDialog({
           }}
         />
 
-        <div className="flex-1 overflow-y-auto space-y-4 px-1 py-2">
+        <div className="flex-1 min-h-0 overflow-y-auto space-y-4 px-1 py-2">
           {error && (
             <div className="rounded-lg border border-destructive/20 bg-destructive/10 p-3 text-xs text-destructive">
               {error}
-            </div>
-          )}
-
-          {scanSuccessMessage && (
-            <div className="flex items-center justify-between gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2.5 text-xs font-medium text-emerald-700 dark:text-emerald-300">
-              <div className="flex items-center gap-2">
-                <CheckCircle2 className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                <span>{scanSuccessMessage}</span>
-              </div>
-              <Button
-                type="button"
-                variant="outline"
-                size="xs"
-                onClick={() => onOpenChange(false)}
-                className="border-emerald-500/40 bg-background/80 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20"
-              >
-                Done & View Note
-              </Button>
             </div>
           )}
 
@@ -541,8 +642,22 @@ export function AiScanDialog({
                   return (
                     <div
                       key={item.id}
+                      role="button"
+                      tabIndex={isScanning ? -1 : 0}
+                      aria-pressed={item.selected}
+                      onClick={() => !isScanning && handleToggleSelect(item.id)}
+                      onKeyDown={(e) => {
+                        if (
+                          !isScanning &&
+                          (e.key === 'Enter' || e.key === ' ')
+                        ) {
+                          e.preventDefault()
+                          handleToggleSelect(item.id)
+                        }
+                      }}
                       className={cn(
-                        'group relative flex flex-col justify-between rounded-xl border-2 bg-card p-3 shadow-xs transition-all',
+                        'group relative flex flex-col justify-between rounded-xl border-2 bg-card p-3 shadow-xs transition-all select-none outline-none focus-visible:ring-2 focus-visible:ring-primary/50',
+                        !isScanning && 'cursor-pointer',
                         item.scanned && !item.selected
                           ? 'border-emerald-500 bg-emerald-500/[0.04]'
                           : item.scanned && item.selected
@@ -552,14 +667,9 @@ export function AiScanDialog({
                           : 'border-border opacity-60 hover:opacity-90'
                       )}
                     >
-                      {/* Card Header: Checkbox + Filename + Scanned / Page Badge */}
+                      {/* Card Header: Checkbox + Filename + Scanned / Page Badge + Remove */}
                       <div className="flex items-center justify-between gap-1.5 pb-2">
-                        <button
-                          type="button"
-                          onClick={() => handleToggleSelect(item.id)}
-                          disabled={isScanning}
-                          className="flex min-w-0 items-center gap-1.5 text-left"
-                        >
+                        <div className="flex min-w-0 items-center gap-1.5 text-left">
                           <div
                             className={cn(
                               'flex size-4 shrink-0 items-center justify-center rounded border transition-colors',
@@ -578,7 +688,7 @@ export function AiScanDialog({
                           >
                             {item.sourceFileName}
                           </span>
-                        </button>
+                        </div>
 
                         <div className="flex items-center gap-1 shrink-0">
                           {item.scanned && (
@@ -603,14 +713,26 @@ export function AiScanDialog({
                               {isPdfFile ? `P.${item.pageNumber}` : `#${idx + 1}`}
                             </span>
                           </Badge>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-xs"
+                            disabled={isScanning}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              handleRemovePage(item.id)
+                            }}
+                            className="size-5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                            title="Remove page"
+                            aria-label={`Remove ${item.sourceFileName} page ${item.pageNumber}`}
+                          >
+                            <X className="size-3" />
+                          </Button>
                         </div>
                       </div>
 
                       {/* Visual Preview Container with Live CSS Rotation */}
-                      <div
-                        onClick={() => !isScanning && handleToggleSelect(item.id)}
-                        className="relative flex h-56 w-full cursor-pointer items-center justify-center overflow-hidden rounded-lg border bg-muted/40 p-2.5"
-                      >
+                      <div className="relative flex h-56 w-full items-center justify-center overflow-hidden rounded-lg border bg-muted/40 p-2.5">
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img
                           src={item.dataUrl}
@@ -625,12 +747,17 @@ export function AiScanDialog({
                           }}
                         />
 
-                        {item.scanned && (
+                        {item.scanned ? (
                           <div className="pointer-events-none absolute top-1.5 left-1.5 flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-600/90 px-1.5 py-0.5 text-[10px] font-semibold text-white shadow-xs">
                             <CheckCircle2 className="size-3" />
                             <span>Already Scanned</span>
                           </div>
-                        )}
+                        ) : item.hasSelectableText ? (
+                          <div className="pointer-events-none absolute top-1.5 left-1.5 flex items-center gap-1 rounded-md border border-primary/30 bg-background/90 px-1.5 py-0.5 text-[10px] font-medium text-primary shadow-xs">
+                            <FileText className="size-3" />
+                            <span>Instant Text</span>
+                          </div>
+                        ) : null}
 
                         {item.rotation !== 0 && (
                           <span className="absolute bottom-1.5 right-1.5 rounded bg-background/90 px-1.5 py-0.5 text-[10px] font-semibold text-foreground shadow-xs border">
@@ -645,7 +772,10 @@ export function AiScanDialog({
                           type="button"
                           variant="outline"
                           size="xs"
-                          onClick={() => handleRotate(item.id, -90)}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            handleRotate(item.id, -90)
+                          }}
                           disabled={isScanning}
                           className="flex-1 gap-1 text-[11px]"
                           title="Rotate 90° Counter-Clockwise"
@@ -657,7 +787,10 @@ export function AiScanDialog({
                           type="button"
                           variant="outline"
                           size="xs"
-                          onClick={() => handleRotate(item.id, 90)}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            handleRotate(item.id, 90)
+                          }}
                           disabled={isScanning}
                           className="flex-1 gap-1 text-[11px]"
                           title="Rotate 90° Clockwise"
@@ -677,34 +810,41 @@ export function AiScanDialog({
         <DialogFooter className="border-t pt-3 sm:justify-between sm:items-center">
           {/* Bottom-left Timer Indicator */}
           <div className="flex items-center">
-            {isScanning ? (
+            {isScanning && (
               <div className="inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-3 py-1 text-xs font-medium text-primary">
                 <Timer className="size-3.5 animate-pulse" />
                 <span>Scanning time:</span>
                 <span className="font-mono font-semibold tabular-nums">
                   {formatElapsedTime(scanElapsedMs)}
                 </span>
+                {scanProgress && (
+                  <span className="text-primary/80">· {scanProgress}</span>
+                )}
               </div>
-            ) : scanElapsedMs > 0 && scanSuccessMessage ? (
-              <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300">
-                <Timer className="size-3.5 text-emerald-600 dark:text-emerald-400" />
-                <span>Completed in</span>
-                <span className="font-mono font-semibold tabular-nums">
-                  {formatElapsedTime(scanElapsedMs)}
-                </span>
-              </div>
-            ) : null}
+            )}
           </div>
 
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => onOpenChange(false)}
-              disabled={isScanning || isLoadingFiles}
-            >
-              Close
-            </Button>
+            {isScanning ? (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleCancelScan}
+                className="gap-1.5 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+              >
+                <X className="size-4" />
+                <span>Cancel Scan</span>
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => onOpenChange(false)}
+                disabled={isLoadingFiles}
+              >
+                Close
+              </Button>
+            )}
             <Button
               type="button"
               onClick={handleScanWithAi}

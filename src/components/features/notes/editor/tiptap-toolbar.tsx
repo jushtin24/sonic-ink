@@ -22,6 +22,11 @@ import {
   DropdownMenuTrigger,
 } from '@/src/components/ui/dropdown-menu'
 import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '@/src/components/ui/popover'
+import {
   Tooltip,
   TooltipContent,
   TooltipProvider,
@@ -56,12 +61,23 @@ import {
   ArrowRight,
   Combine,
   SplitSquareHorizontal,
+  Link as LinkIcon,
+  Unlink,
+  Eraser,
+  Search,
+  ListTree,
+  CornerDownLeft,
 } from 'lucide-react'
 import { cn } from 'cn'
+import { HIGHLIGHT_COLORS, normalizeUrl } from './editor-constants'
 
 interface TiptapToolbarProps {
   editor: Editor | null
   onOpenAiScan: () => void
+  findOpen: boolean
+  onToggleFind: () => void
+  outlineOpen: boolean
+  onToggleOutline: () => void
 }
 
 interface ToolbarButtonProps {
@@ -112,11 +128,21 @@ function ToolbarButton({
   )
 }
 
-export function TiptapToolbar({ editor, onOpenAiScan }: TiptapToolbarProps) {
+export function TiptapToolbar({
+  editor,
+  onOpenAiScan,
+  findOpen,
+  onToggleFind,
+  outlineOpen,
+  onToggleOutline,
+}: TiptapToolbarProps) {
   const [customTableOpen, setCustomTableOpen] = useState(false)
   const [customRowsInput, setCustomRowsInput] = useState('4')
   const [customColsInput, setCustomColsInput] = useState('4')
   const [customTableError, setCustomTableError] = useState<string | null>(null)
+  const [highlightOpen, setHighlightOpen] = useState(false)
+  const [linkOpen, setLinkOpen] = useState(false)
+  const [linkUrl, setLinkUrl] = useState('')
 
   const editorState = useEditorState({
     editor,
@@ -134,6 +160,9 @@ export function TiptapToolbar({ editor, onOpenAiScan }: TiptapToolbarProps) {
           isUnderline: false,
           isStrike: false,
           isHighlight: false,
+          highlightColor: '',
+          isLink: false,
+          linkHref: '',
           isBulletList: false,
           isOrderedList: false,
           isTaskList: false,
@@ -167,6 +196,9 @@ export function TiptapToolbar({ editor, onOpenAiScan }: TiptapToolbarProps) {
         isUnderline: ed.isActive('underline'),
         isStrike: ed.isActive('strike'),
         isHighlight: ed.isActive('highlight'),
+        highlightColor: (ed.getAttributes('highlight')?.color as string) || '',
+        isLink: ed.isActive('link'),
+        linkHref: (ed.getAttributes('link')?.href as string) || '',
         isBulletList: ed.isActive('bulletList'),
         isOrderedList: ed.isActive('orderedList'),
         isTaskList: ed.isActive('taskList'),
@@ -281,13 +313,177 @@ export function TiptapToolbar({ editor, onOpenAiScan }: TiptapToolbarProps) {
           >
             <Strikethrough className="size-3.5" />
           </ToolbarButton>
-          <ToolbarButton
-            onClick={() => editor.chain().focus().toggleHighlight().run()}
-            isActive={editorState.isHighlight}
-            tooltip="Highlight Text"
+          {/* Multi-Color Highlight */}
+          <Popover open={highlightOpen} onOpenChange={setHighlightOpen}>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <PopoverTrigger
+                    render={
+                      <Button
+                        type="button"
+                        variant={editorState.isHighlight ? 'default' : 'ghost'}
+                        size="icon-xs"
+                        onMouseDown={(e) => e.preventDefault()}
+                        className={cn(
+                          'size-7.5 rounded-md transition-all active:scale-95',
+                          editorState.isHighlight
+                            ? 'bg-primary text-primary-foreground shadow-2xs ring-1 ring-primary/50'
+                            : 'text-muted-foreground hover:text-foreground hover:bg-muted'
+                        )}
+                      />
+                    }
+                  />
+                }
+              >
+                <Highlighter className="size-3.5" />
+              </TooltipTrigger>
+              <TooltipContent side="bottom" sideOffset={6} className="text-xs">
+                Highlight Text
+              </TooltipContent>
+            </Tooltip>
+            <PopoverContent align="start" sideOffset={6} className="w-auto p-2">
+              <div className="flex items-center gap-1.5">
+                {HIGHLIGHT_COLORS.map((opt) => (
+                  <button
+                    key={opt.color}
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      editor
+                        .chain()
+                        .focus()
+                        .toggleHighlight({ color: opt.color })
+                        .run()
+                      setHighlightOpen(false)
+                    }}
+                    title={opt.label}
+                    className={cn(
+                      'size-5 rounded-full border transition-transform hover:scale-110',
+                      opt.swatchClass,
+                      editorState.highlightColor === opt.color &&
+                        'ring-2 ring-primary ring-offset-1'
+                    )}
+                  />
+                ))}
+                {editorState.isHighlight && (
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      editor.chain().focus().unsetHighlight().run()
+                      setHighlightOpen(false)
+                    }}
+                    title="Remove highlight"
+                    className="ml-0.5 flex size-5 items-center justify-center rounded-full border border-border text-muted-foreground hover:bg-muted hover:text-foreground"
+                  >
+                    <Eraser className="size-3" />
+                  </button>
+                )}
+              </div>
+            </PopoverContent>
+          </Popover>
+
+          {/* Link */}
+          <Popover
+            open={linkOpen}
+            onOpenChange={(open) => {
+              setLinkOpen(open)
+              if (open) setLinkUrl(editorState.linkHref)
+            }}
           >
-            <Highlighter className="size-3.5" />
-          </ToolbarButton>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <PopoverTrigger
+                    render={
+                      <Button
+                        type="button"
+                        variant={editorState.isLink ? 'default' : 'ghost'}
+                        size="icon-xs"
+                        onMouseDown={(e) => e.preventDefault()}
+                        className={cn(
+                          'size-7.5 rounded-md transition-all active:scale-95',
+                          editorState.isLink
+                            ? 'bg-primary text-primary-foreground shadow-2xs ring-1 ring-primary/50'
+                            : 'text-muted-foreground hover:text-foreground hover:bg-muted'
+                        )}
+                      />
+                    }
+                  />
+                }
+              >
+                <LinkIcon className="size-3.5" />
+              </TooltipTrigger>
+              <TooltipContent side="bottom" sideOffset={6} className="text-xs">
+                Insert Link
+              </TooltipContent>
+            </Tooltip>
+            <PopoverContent align="start" sideOffset={6} className="w-64 p-2.5 space-y-2">
+              <div className="flex gap-1.5">
+                <input
+                  type="url"
+                  value={linkUrl}
+                  onChange={(e) => setLinkUrl(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault()
+                      const normalized = normalizeUrl(linkUrl)
+                      if (!normalized) {
+                        editor.chain().focus().unsetLink().run()
+                      } else {
+                        editor
+                          .chain()
+                          .focus()
+                          .extendMarkRange('link')
+                          .setLink({ href: normalized })
+                          .run()
+                      }
+                      setLinkOpen(false)
+                    }
+                  }}
+                  placeholder="https://example.com"
+                  className="flex-1 rounded-md border bg-background px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-primary"
+                  autoFocus
+                />
+                <Button
+                  type="button"
+                  size="xs"
+                  onClick={() => {
+                    const normalized = normalizeUrl(linkUrl)
+                    if (!normalized) {
+                      editor.chain().focus().unsetLink().run()
+                    } else {
+                      editor
+                        .chain()
+                        .focus()
+                        .extendMarkRange('link')
+                        .setLink({ href: normalized })
+                        .run()
+                    }
+                    setLinkOpen(false)
+                  }}
+                >
+                  Apply
+                </Button>
+              </div>
+              {editorState.isLink && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  onClick={() => {
+                    editor.chain().focus().unsetLink().run()
+                    setLinkOpen(false)
+                  }}
+                  className="w-full justify-start gap-1.5 text-destructive hover:text-destructive"
+                >
+                  <Unlink className="size-3" />
+                  <span>Remove link</span>
+                </Button>
+              )}
+            </PopoverContent>
+          </Popover>
 
           <div className="mx-1 h-4 w-px bg-border" />
 
@@ -522,6 +718,14 @@ export function TiptapToolbar({ editor, onOpenAiScan }: TiptapToolbarProps) {
                     <span>Add Another Column</span>
                   </DropdownMenuItem>
                   <DropdownMenuItem
+                    onClick={() =>
+                      editor.chain().focus().exitColumns().run()
+                    }
+                  >
+                    <CornerDownLeft className="mr-2 size-4" />
+                    <span>Exit Columns Below</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
                     variant="destructive"
                     onClick={() =>
                       editor.chain().focus().deleteColumns().run()
@@ -557,6 +761,24 @@ export function TiptapToolbar({ editor, onOpenAiScan }: TiptapToolbarProps) {
             tooltip="Horizontal Divider"
           >
             <Minus className="size-3.5" />
+          </ToolbarButton>
+
+          <div className="mx-1 h-4 w-px bg-border" />
+
+          {/* Find & Replace / Outline */}
+          <ToolbarButton
+            onClick={onToggleFind}
+            isActive={findOpen}
+            tooltip="Find & Replace (⌘F)"
+          >
+            <Search className="size-3.5" />
+          </ToolbarButton>
+          <ToolbarButton
+            onClick={onToggleOutline}
+            isActive={outlineOpen}
+            tooltip="Document Outline"
+          >
+            <ListTree className="size-3.5" />
           </ToolbarButton>
         </div>
 
