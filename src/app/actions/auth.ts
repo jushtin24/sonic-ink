@@ -17,7 +17,7 @@ export async function signIn(formData: FormData) {
   }
 
   revalidatePath('/', 'layout')
-  redirect('/highlight')
+  redirect('/dashboard')
 }
 
 export async function signUp(formData: FormData) {

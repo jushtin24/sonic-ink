@@ -42,10 +42,10 @@ export async function updateSession(request: NextRequest) {
     return NextResponse.redirect(url)
   }
 
-  // Redirect authenticated users away from login page to highlight page
+  // Redirect authenticated users away from login page to dashboard page
   if (user && isLoginRoute) {
     const url = request.nextUrl.clone()
-    url.pathname = '/highlight'
+    url.pathname = '/dashboard'
     return NextResponse.redirect(url)
   }
 
