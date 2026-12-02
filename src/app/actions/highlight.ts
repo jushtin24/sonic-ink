@@ -218,6 +218,7 @@ export async function uploadHighlightDocument(formData: FormData) {
     }
 
     revalidatePath('/highlight')
+    revalidatePath('/dashboard')
     return { success: true, document: newDoc as HighlightDocument }
   } catch (err: unknown) {
     console.error('Upload document error:', err)
@@ -266,6 +267,7 @@ export async function createHighlightDocumentRecord(params: {
     }
 
     revalidatePath('/highlight')
+    revalidatePath('/dashboard')
     return { success: true, document: newDoc as HighlightDocument }
   } catch (err: unknown) {
     console.error('Error creating highlight document record:', err)
@@ -314,6 +316,7 @@ export async function updateHighlightDocument(
 
     revalidatePath('/highlight')
     revalidatePath(`/highlight/${id}`)
+    revalidatePath('/dashboard')
     return { success: true, document: data as HighlightDocument }
   } catch (err: unknown) {
     return {
@@ -351,6 +354,7 @@ export async function saveDocumentAnnotations(
     }
 
     revalidatePath(`/highlight/${id}`)
+    revalidatePath('/dashboard')
     return { success: true }
   } catch (err: unknown) {
     return {
@@ -400,6 +404,7 @@ export async function deleteHighlightDocument(id: string) {
     }
 
     revalidatePath('/highlight')
+    revalidatePath('/dashboard')
     return { success: true }
   } catch (err: unknown) {
     return {

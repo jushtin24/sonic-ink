@@ -29,6 +29,11 @@ import {
 
 const mainNavItems = [
   {
+    title: 'Dashboard',
+    url: '/dashboard',
+    icon: LayoutDashboard,
+  },
+  {
     title: 'Highlight',
     url: '/highlight',
     icon: Highlighter,
@@ -40,12 +45,10 @@ const mainNavItems = [
   },
 ]
 
-const comingSoonNavItems = [
-  {
-    title: 'Dashboard',
-    icon: LayoutDashboard,
-  },
-]
+const comingSoonNavItems: {
+  title: string
+  icon: typeof LayoutDashboard
+}[] = []
 
 export function AppSidebar({ user }: { user: User }) {
   const pathname = usePathname()
@@ -54,7 +57,7 @@ export function AppSidebar({ user }: { user: User }) {
     <Sidebar collapsible="icon">
       <SidebarHeader>
         <Link
-          href="/highlight"
+          href="/dashboard"
           className="flex h-12 items-center gap-2.5 px-2 rounded-md transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0"
         >
           <div className="flex size-8 shrink-0 items-center justify-center rounded-lg overflow-hidden">
@@ -99,26 +102,28 @@ export function AppSidebar({ user }: { user: User }) {
           </SidebarGroupContent>
         </SidebarGroup>
 
-        <SidebarGroup>
-          <SidebarGroupLabel>Coming Soon</SidebarGroupLabel>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              {comingSoonNavItems.map((item) => (
-                <SidebarMenuItem key={item.title}>
-                  <SidebarMenuButton
-                    disabled
-                    aria-disabled="true"
-                    tooltip={`${item.title} (Coming Soon)`}
-                    className="cursor-not-allowed opacity-50 text-muted-foreground hover:bg-transparent hover:text-muted-foreground active:bg-transparent disabled:pointer-events-auto aria-disabled:pointer-events-auto"
-                  >
-                    <item.icon />
-                    <span className="truncate">{item.title}</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              ))}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
+        {comingSoonNavItems.length > 0 && (
+          <SidebarGroup>
+            <SidebarGroupLabel>Coming Soon</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                {comingSoonNavItems.map((item) => (
+                  <SidebarMenuItem key={item.title}>
+                    <SidebarMenuButton
+                      disabled
+                      aria-disabled="true"
+                      tooltip={`${item.title} (Coming Soon)`}
+                      className="cursor-not-allowed opacity-50 text-muted-foreground hover:bg-transparent hover:text-muted-foreground active:bg-transparent disabled:pointer-events-auto aria-disabled:pointer-events-auto"
+                    >
+                      <item.icon />
+                      <span className="truncate">{item.title}</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                ))}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        )}
       </SidebarContent>
       <SidebarFooter>
         <SidebarMenu>

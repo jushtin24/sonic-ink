@@ -172,6 +172,7 @@ export async function createNoteDocument(input: CreateNoteInput) {
     }
 
     revalidatePath('/notes')
+    revalidatePath('/dashboard')
     return { success: true, document: newNote as NoteDocument }
   } catch (err: unknown) {
     console.error('Exception creating note document:', err)
@@ -244,6 +245,7 @@ export async function updateNoteDocument(id: string, updates: UpdateNoteInput) {
 
     revalidatePath('/notes')
     revalidatePath(`/notes/${id}`)
+    revalidatePath('/dashboard')
     return { success: true, document: data as NoteDocument }
   } catch (err: unknown) {
     return {
@@ -276,6 +278,7 @@ export async function deleteNoteDocument(id: string) {
     }
 
     revalidatePath('/notes')
+    revalidatePath('/dashboard')
     return { success: true }
   } catch (err: unknown) {
     return {
