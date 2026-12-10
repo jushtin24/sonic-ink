@@ -272,13 +272,13 @@ export function DashboardView({
         >
           <SheetContent side="right" className="overflow-y-auto sm:max-w-md">
             <SheetHeader>
-              <SheetTitle className="flex items-center gap-2">
-                <Badge variant="default" className="text-xs">
-                  #{inspectedTag}
+              <SheetTitle className="flex min-w-0 flex-wrap items-center gap-2">
+                <Badge variant="default" className="max-w-full text-xs">
+                  <span className="truncate">#{inspectedTag}</span>
                 </Badge>
                 <span>Topic Collection</span>
               </SheetTitle>
-              <SheetDescription>
+              <SheetDescription className="[overflow-wrap:anywhere]">
                 All PDFs and study notes tagged with #{inspectedTag}.
               </SheetDescription>
             </SheetHeader>

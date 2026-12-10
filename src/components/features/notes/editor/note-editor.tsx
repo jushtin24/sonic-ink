@@ -375,7 +375,7 @@ export function NoteEditor({
                       }
                     }}
                     placeholder="e.g. biology, exam"
-                    className="flex-1 rounded-md border bg-background px-2.5 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-primary"
+                    className="min-w-0 flex-1 rounded-md border bg-background px-2.5 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-primary"
                     autoFocus
                   />
                   <Button
@@ -399,10 +399,10 @@ export function NoteEditor({
                           key={existingTag}
                           type="button"
                           onClick={() => handleAddTag(existingTag)}
-                          className="inline-flex items-center gap-0.5 rounded border border-dashed px-1.5 py-0.5 text-[11px] text-muted-foreground hover:border-primary/50 hover:bg-primary/10 hover:text-primary transition-colors"
+                          className="inline-flex max-w-full items-center gap-0.5 rounded border border-dashed px-1.5 py-0.5 text-[11px] text-muted-foreground hover:border-primary/50 hover:bg-primary/10 hover:text-primary transition-colors"
                         >
-                          <Plus className="size-2.5" />
-                          <span>#{existingTag}</span>
+                          <Plus className="size-2.5 shrink-0" />
+                          <span className="truncate">#{existingTag}</span>
                         </button>
                       ))}
                     </div>

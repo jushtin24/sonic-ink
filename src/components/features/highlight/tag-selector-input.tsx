@@ -60,7 +60,7 @@ export function TagSelectorInput({
     <div className="space-y-1.5">
       <Label htmlFor={id}>{label}</Label>
       <div className="flex gap-2">
-        <div className="relative flex-1">
+        <div className="relative min-w-0 flex-1">
           <TagIcon className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
             id={id}
@@ -91,13 +91,17 @@ export function TagSelectorInput({
       {tags.length > 0 && (
         <div className="mt-2 flex flex-wrap gap-1.5">
           {tags.map((tag) => (
-            <Badge key={tag} variant="secondary" className="gap-1 pr-1 text-xs">
-              #{tag}
+            <Badge
+              key={tag}
+              variant="secondary"
+              className="max-w-full gap-1 pr-1 text-xs"
+            >
+              <span className="truncate">#{tag}</span>
               <button
                 type="button"
                 onClick={() => handleRemoveTag(tag)}
                 disabled={disabled}
-                className="rounded-full hover:bg-destructive/10 hover:text-destructive p-0.5 transition-colors"
+                className="shrink-0 rounded-full p-0.5 transition-colors hover:bg-destructive/10 hover:text-destructive"
               >
                 <X className="size-3" />
               </button>
@@ -119,10 +123,10 @@ export function TagSelectorInput({
                 type="button"
                 disabled={disabled}
                 onClick={() => handleAddExistingTag(existingTag)}
-                className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-dashed border-border bg-muted/30 px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:border-primary/50 hover:bg-primary/10 hover:text-primary"
+                className="inline-flex max-w-full cursor-pointer items-center gap-1 rounded-md border border-dashed border-border bg-muted/30 px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:border-primary/50 hover:bg-primary/10 hover:text-primary"
               >
-                <Plus className="size-3" />
-                <span>#{existingTag}</span>
+                <Plus className="size-3 shrink-0" />
+                <span className="truncate">#{existingTag}</span>
               </button>
             ))}
           </div>

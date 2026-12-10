@@ -24,7 +24,7 @@ export interface Point {
 export interface DrawingStroke {
   id: string
   type: 'highlighter' | 'pen'
-  color: string // For highlighter: 'yellow' | 'blue' | 'red' | 'green'; For pen: any hex/rgba
+  color: string // For highlighter: hex from HIGHLIGHTER_SOUND_MAP (or color key); For pen: any hex/rgba
   width: number
   opacity: number
   points: Point[]

@@ -251,8 +251,18 @@
 }
 
 .tiptap-editor-content ul[data-type="taskList"] li > label {
-  margin-top: 0.2rem;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  height: 1.625em;
+  height: 1lh;
+  margin-top: 0;
   user-select: none;
+}
+
+.tiptap-editor-content ul[data-type="taskList"] li > label input[type="checkbox"] {
+  margin: 0;
+  cursor: pointer;
 }
 
 .tiptap-editor-content ul[data-type="taskList"] li > div {

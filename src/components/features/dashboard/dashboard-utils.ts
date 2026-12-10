@@ -19,6 +19,24 @@ const VALID_HIGHLIGHTER_COLORS = new Set<HighlighterColor>([
   'green',
 ])
 
+const HIGHLIGHTER_HEX_TO_COLOR = new Map<string, HighlighterColor>(
+  (
+    Object.entries(HIGHLIGHTER_SOUND_MAP) as Array<
+      [HighlighterColor, { name: string; sound: string; hex: string }]
+    >
+  ).map(([colorKey, info]) => [info.hex.trim().toLowerCase(), colorKey])
+)
+
+function resolveHighlighterColor(
+  rawColor: string | null | undefined
+): HighlighterColor {
+  const normalized = rawColor?.trim().toLowerCase() ?? ''
+  if (VALID_HIGHLIGHTER_COLORS.has(normalized as HighlighterColor)) {
+    return normalized as HighlighterColor
+  }
+  return HIGHLIGHTER_HEX_TO_COLOR.get(normalized) ?? 'yellow'
+}
+
 export function formatFileSize(bytes: number): string {
   if (!bytes || bytes <= 0) return '0 KB'
   const k = 1024
@@ -72,12 +90,8 @@ export function countDocumentAnnotations(doc: HighlightDocument) {
     for (const stroke of strokes) {
       if (stroke.type === 'highlighter') {
         highlighterCount += 1
-        const normalizedColor = stroke.color?.toLowerCase() as HighlighterColor
-        if (VALID_HIGHLIGHTER_COLORS.has(normalizedColor)) {
-          byHighlighterColor[normalizedColor] += 1
-        } else {
-          byHighlighterColor.yellow += 1
-        }
+        const resolvedColor = resolveHighlighterColor(stroke.color)
+        byHighlighterColor[resolvedColor] += 1
       } else if (stroke.type === 'pen') {
         penCount += 1
       }

@@ -189,9 +189,15 @@ export async function exportNoteToPdf({
     }
 
     .note-content ul[data-type="taskList"] li > label {
-      margin-top: 3px;
+      margin-top: 0;
+      height: 1.6em;
+      flex-shrink: 0;
       display: inline-flex;
       align-items: center;
+    }
+
+    .note-content ul[data-type="taskList"] li > label input[type="checkbox"] {
+      margin: 0;
     }
 
     .note-content ul[data-type="taskList"] li > div {
