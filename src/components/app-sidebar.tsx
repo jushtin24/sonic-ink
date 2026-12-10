@@ -1,11 +1,15 @@
 'use client'
 
 import { usePathname } from 'next/navigation'
-import type { User } from '@supabase/supabase-js'
 import Link from 'next/link'
 import Image from 'next/image'
 import { LayoutDashboard, LogOut, Settings, User2, NotebookText, Highlighter } from 'lucide-react'
 import { signOut } from '@/src/app/actions/auth'
+
+export interface SidebarUser {
+  displayName: string
+  email: string | null
+}
 
 import {
   Sidebar,
@@ -50,8 +54,9 @@ const comingSoonNavItems: {
   icon: typeof LayoutDashboard
 }[] = []
 
-export function AppSidebar({ user }: { user: User }) {
+export function AppSidebar({ user }: { user: SidebarUser }) {
   const pathname = usePathname()
+  const displayName = user.displayName || 'Sonic Ink User'
 
   return (
     <Sidebar collapsible="icon">
@@ -67,7 +72,7 @@ export function AppSidebar({ user }: { user: User }) {
               width={32}
               height={32}
               className="size-8 object-contain"
-              priority
+              preload
             />
           </div>
           <span className="font-bold text-xl tracking-tight truncate group-data-[collapsible=icon]:hidden">
@@ -134,8 +139,8 @@ export function AppSidebar({ user }: { user: User }) {
                   <User2 className="size-4" />
                 </div>
                 <div className="grid flex-1 text-left text-sm leading-tight">
-                  <span className="truncate font-semibold">{user.email?.split('@')[0]}</span>
-                  <span className="truncate text-xs">Sonic Ink User</span>
+                  <span className="truncate font-semibold">{displayName}</span>
+                  <span className="truncate text-xs text-muted-foreground">{user.email ?? 'Sonic Ink User'}</span>
                 </div>
               </DropdownMenuTrigger>
               <DropdownMenuContent

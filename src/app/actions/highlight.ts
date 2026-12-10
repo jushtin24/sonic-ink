@@ -1,20 +1,35 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
-import { createClient } from '@/src/lib/supabase/server'
+import { createClient, getServerUser } from '@/src/lib/supabase/server'
 import type { HighlightDocument, PageAnnotations } from '@/src/types/highlight'
+
+const MAX_PDF_FILE_SIZE = 40 * 1024 * 1024
+
+function normalizeTags(tags: unknown): string[] {
+  if (!Array.isArray(tags)) return []
+  const seen = new Set<string>()
+  const result: string[] = []
+  for (const raw of tags) {
+    if (typeof raw !== 'string') continue
+    const trimmed = raw.trim().toLowerCase()
+    if (trimmed && !seen.has(trimmed)) {
+      seen.add(trimmed)
+      result.push(trimmed)
+    }
+  }
+  return result
+}
 
 export async function getHighlightDocuments(params?: { search?: string; tag?: string }) {
   try {
-    const supabase = await createClient()
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
+    const user = await getServerUser()
 
     if (!user) {
       return { success: false, error: 'Unauthorized', data: [] }
     }
 
+    const supabase = await createClient()
     let query = supabase
       .from('highlight_documents')
       .select('*')
@@ -54,15 +69,13 @@ export async function getHighlightDocuments(params?: { search?: string; tag?: st
 
 export async function getAllUserTags(): Promise<{ success: boolean; tags: string[] }> {
   try {
-    const supabase = await createClient()
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
+    const user = await getServerUser()
 
     if (!user) {
       return { success: false, tags: [] }
     }
 
+    const supabase = await createClient()
     const { data, error } = await supabase
       .from('highlight_documents')
       .select('tags')
@@ -90,15 +103,13 @@ export async function getAllUserTags(): Promise<{ success: boolean; tags: string
 
 export async function getHighlightDocumentById(id: string) {
   try {
-    const supabase = await createClient()
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
+    const user = await getServerUser()
 
     if (!user) {
       return { success: false, error: 'Unauthorized', document: null, signedUrl: null }
     }
 
+    const supabase = await createClient()
     const { data: document, error } = await supabase
       .from('highlight_documents')
       .select('*')
@@ -161,8 +172,7 @@ export async function uploadHighlightDocument(formData: FormData) {
     }
 
     // Limit to 40MB
-    const MAX_SIZE = 40 * 1024 * 1024
-    if (file.size > MAX_SIZE) {
+    if (file.size > MAX_PDF_FILE_SIZE) {
       return { success: false, error: 'File size exceeds 40MB limit' }
     }
 
@@ -171,9 +181,9 @@ export async function uploadHighlightDocument(formData: FormData) {
     let tags: string[] = []
     if (tagsJson) {
       try {
-        tags = JSON.parse(tagsJson)
+        tags = normalizeTags(JSON.parse(tagsJson))
       } catch {
-        tags = tagsJson.split(',').map((t) => t.trim()).filter(Boolean)
+        tags = normalizeTags(tagsJson.split(','))
       }
     }
 
@@ -246,15 +256,34 @@ export async function createHighlightDocumentRecord(params: {
       return { success: false, error: 'Unauthorized' }
     }
 
+    if (
+      !params.filePath ||
+      !params.filePath.startsWith(`${user.id}/`) ||
+      params.filePath.includes('..')
+    ) {
+      return { success: false, error: 'Invalid file path' }
+    }
+
+    if (
+      !Number.isFinite(params.fileSize) ||
+      params.fileSize <= 0 ||
+      params.fileSize > MAX_PDF_FILE_SIZE
+    ) {
+      return { success: false, error: 'Invalid file size (must be 40MB or less)' }
+    }
+
+    const cleanTitle = params.title.trim() || 'Untitled Document'
+    const normalizedTags = normalizeTags(params.tags)
+
     const { data: newDoc, error: insertError } = await supabase
       .from('highlight_documents')
       .insert({
         id: params.id,
         user_id: user.id,
-        title: params.title,
+        title: cleanTitle,
         file_path: params.filePath,
         file_size: params.fileSize,
-        tags: params.tags,
+        tags: normalizedTags,
         annotations: [],
       })
       .select()
@@ -299,7 +328,7 @@ export async function updateHighlightDocument(
       payload.title = updates.title.trim()
     }
     if (Array.isArray(updates.tags)) {
-      payload.tags = updates.tags
+      payload.tags = normalizeTags(updates.tags)
     }
 
     const { data, error } = await supabase

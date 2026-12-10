@@ -240,8 +240,8 @@ export function TiptapToolbar({
       }
 
       return {
-        canUndo: ed.can().chain().focus().undo().run(),
-        canRedo: ed.can().chain().focus().redo().run(),
+        canUndo: ed.can().undo(),
+        canRedo: ed.can().redo(),
         isH1: ed.isActive('heading', { level: 1 }),
         isH2: ed.isActive('heading', { level: 2 }),
         isH3: ed.isActive('heading', { level: 3 }),
@@ -292,8 +292,8 @@ export function TiptapToolbar({
     const rows = parseInt(customRowsInput, 10)
     const cols = parseInt(customColsInput, 10)
 
-    if (isNaN(rows) || rows < 1) {
-      setCustomTableError('Please enter at least 1 row.')
+    if (isNaN(rows) || rows < 1 || rows > 50) {
+      setCustomTableError('Rows must be between 1 and 50.')
       return
     }
     if (isNaN(cols) || cols < 1 || cols > 10) {
@@ -528,7 +528,7 @@ export function TiptapToolbar({
                       }
                     }}
                     placeholder="https://example.com"
-                    className="flex-1 rounded-md border bg-background px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-primary"
+                    className="min-w-0 flex-1 rounded-md border bg-background px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-primary"
                     autoFocus
                   />
                   <Button type="button" size="xs" onClick={applyLink}>

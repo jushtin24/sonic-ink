@@ -1,22 +1,23 @@
-import { createClient } from '@/src/lib/supabase/server'
+import { createClient, getServerUser } from '@/src/lib/supabase/server'
 import { DocumentList } from '@/src/components/features/highlight/document-list'
-import type { HighlightDocument } from '@/src/types/highlight'
+import type {
+  HighlightDocument,
+  HighlightDocumentListItem,
+} from '@/src/types/highlight'
 
 export const dynamic = 'force-dynamic'
 
 export default async function HighlightPage() {
-  const supabase = await createClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
+  const user = await getServerUser()
 
-  let initialDocuments: HighlightDocument[] = []
+  let initialDocuments: HighlightDocumentListItem[] = []
   let initialTags: string[] = []
 
   if (user) {
+    const supabase = await createClient()
     const { data, error } = await supabase
       .from('highlight_documents')
-      .select('*')
+      .select('id, user_id, title, file_path, file_size, tags, annotations, created_at, updated_at')
       .eq('user_id', user.id)
       .order('updated_at', { ascending: false })
 
@@ -28,12 +29,29 @@ export default async function HighlightPage() {
         hint: error.hint,
       })
     } else if (data) {
-      initialDocuments = data as HighlightDocument[]
       const tagSet = new Set<string>()
-      initialDocuments.forEach((doc) => {
+      initialDocuments = (data as HighlightDocument[]).map((doc) => {
+        const annotationCount =
+          doc.annotations?.reduce(
+            (sum, p) => sum + (p.strokes?.length || 0) + (p.texts?.length || 0),
+            0
+          ) || 0
+
         doc.tags?.forEach((t) => {
           if (t && t.trim()) tagSet.add(t.trim().toLowerCase())
         })
+
+        return {
+          id: doc.id,
+          user_id: doc.user_id,
+          title: doc.title,
+          file_path: doc.file_path,
+          file_size: doc.file_size,
+          tags: doc.tags,
+          created_at: doc.created_at,
+          updated_at: doc.updated_at,
+          annotation_count: annotationCount,
+        }
       })
       initialTags = Array.from(tagSet).sort()
     }

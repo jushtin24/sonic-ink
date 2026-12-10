@@ -12,7 +12,7 @@ const fontSans = Inter({
 
 export const metadata: Metadata = {
   title: "Sonic Ink",
-  description: "Sonic Ink",
+  description: "Sound-reactive PDF highlighting and AI-powered study notes.",
   icons: {
     icon: "/sonicInk-logo/icon.png",
     shortcut: "/sonicInk-logo/icon.png",

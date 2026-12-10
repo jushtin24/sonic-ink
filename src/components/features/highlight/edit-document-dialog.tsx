@@ -14,12 +14,15 @@ import { Button } from '@/src/components/ui/button'
 import { Input } from '@/src/components/ui/input'
 import { Label } from '@/src/components/ui/label'
 import { updateHighlightDocument } from '@/src/app/actions/highlight'
-import { HighlightDocument } from '@/src/types/highlight'
+import type {
+  HighlightDocument,
+  HighlightDocumentListItem,
+} from '@/src/types/highlight'
 import { TagSelectorInput } from './tag-selector-input'
 import { Loader2 } from 'lucide-react'
 
 interface EditDocumentDialogProps {
-  document: HighlightDocument | null
+  document: HighlightDocument | HighlightDocumentListItem | null
   open: boolean
   onOpenChange: (open: boolean) => void
   onSuccess?: (updated: HighlightDocument) => void
@@ -32,7 +35,7 @@ function EditDocumentForm({
   onSuccess,
   availableTags,
 }: {
-  document: HighlightDocument
+  document: HighlightDocument | HighlightDocumentListItem
   onClose: () => void
   onSuccess?: (updated: HighlightDocument) => void
   availableTags: string[]
@@ -133,7 +136,7 @@ export function EditDocumentDialog({
 
         {document && (
           <EditDocumentForm
-            key={document.id}
+            key={`${document.id}-${document.updated_at}`}
             document={document}
             onClose={() => onOpenChange(false)}
             onSuccess={onSuccess}

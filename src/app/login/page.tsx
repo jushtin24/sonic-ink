@@ -5,7 +5,7 @@ import { LoginPage } from '@/src/components/features/login/login-page'
 export default async function Login({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string; message?: string }>
+  searchParams: Promise<{ error?: string; message?: string; tab?: string }>
 }) {
   const supabase = await createClient()
   const {
@@ -17,6 +17,7 @@ export default async function Login({
   }
 
   const params = await searchParams
+  const initialTab: 'signin' | 'signup' = params.tab === 'signup' ? 'signup' : 'signin'
 
-  return <LoginPage error={params.error} message={params.message} />
+  return <LoginPage initialTab={initialTab} error={params.error} message={params.message} />
 }

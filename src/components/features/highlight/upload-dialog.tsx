@@ -180,7 +180,7 @@ export function UploadDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4 py-2">
+        <div className="min-w-0 space-y-4 py-2">
           {error && (
             <div className="rounded-lg border border-destructive/20 bg-destructive/10 p-3 text-xs text-destructive">
               {error}
@@ -190,6 +190,8 @@ export function UploadDialog({
           {/* Drag and Drop Zone */}
           {!file ? (
             <div
+              role="button"
+              tabIndex={0}
               onDragOver={(e) => {
                 e.preventDefault()
                 setIsDragging(true)
@@ -197,6 +199,12 @@ export function UploadDialog({
               onDragLeave={() => setIsDragging(false)}
               onDrop={handleDrop}
               onClick={() => fileInputRef.current?.click()}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault()
+                  fileInputRef.current?.click()
+                }
+              }}
               className={`flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed p-6 text-center transition-all ${
                 isDragging
                   ? 'border-primary bg-primary/5'
@@ -221,13 +229,15 @@ export function UploadDialog({
               <p className="mt-1 text-xs text-muted-foreground">PDF files up to 40MB</p>
             </div>
           ) : (
-            <div className="flex items-center justify-between rounded-lg border bg-muted/40 p-3">
-              <div className="flex items-center space-x-3 truncate">
-                <div className="rounded-md bg-primary/10 p-2 text-primary">
+            <div className="flex min-w-0 items-center justify-between gap-2 rounded-lg border bg-muted/40 p-3">
+              <div className="flex min-w-0 flex-1 items-center gap-3">
+                <div className="shrink-0 rounded-md bg-primary/10 p-2 text-primary">
                   <FileText className="size-5" />
                 </div>
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium">{file.name}</p>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium" title={file.name}>
+                    {file.name}
+                  </p>
                   <p className="text-xs text-muted-foreground">
                     {(file.size / (1024 * 1024)).toFixed(2)} MB
                   </p>
@@ -238,6 +248,7 @@ export function UploadDialog({
                 size="icon-xs"
                 onClick={() => setFile(null)}
                 disabled={isPending}
+                className="shrink-0"
               >
                 <X className="size-4" />
               </Button>

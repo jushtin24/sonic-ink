@@ -1,20 +1,22 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
-import { createClient } from '@/src/lib/supabase/server'
+import { createClient, getServerUser } from '@/src/lib/supabase/server'
 import type { NoteDocument, CreateNoteInput, UpdateNoteInput } from '@/src/types/notes'
+
+function sanitizePostgrestSearch(raw: string): string {
+  return raw.replace(/[,()*\\]/g, ' ').replace(/\s+/g, ' ').trim()
+}
 
 export async function getNoteDocuments(params?: { search?: string; tag?: string }) {
   try {
-    const supabase = await createClient()
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
+    const user = await getServerUser()
 
     if (!user) {
       return { success: false, error: 'Unauthorized', data: [] as NoteDocument[] }
     }
 
+    const supabase = await createClient()
     let query = supabase
       .from('note_documents')
       .select('*')
@@ -22,8 +24,10 @@ export async function getNoteDocuments(params?: { search?: string; tag?: string 
       .order('updated_at', { ascending: false })
 
     if (params?.search && params.search.trim().length > 0) {
-      const q = params.search.trim()
-      query = query.or(`title.ilike.%${q}%,plain_text.ilike.%${q}%`)
+      const q = sanitizePostgrestSearch(params.search)
+      if (q.length > 0) {
+        query = query.or(`title.ilike.%${q}%,plain_text.ilike.%${q}%`)
+      }
     }
 
     if (params?.tag && params.tag !== 'all') {
@@ -55,15 +59,13 @@ export async function getNoteDocuments(params?: { search?: string; tag?: string 
 
 export async function getAllNoteTags(): Promise<{ success: boolean; tags: string[] }> {
   try {
-    const supabase = await createClient()
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
+    const user = await getServerUser()
 
     if (!user) {
       return { success: false, tags: [] }
     }
 
+    const supabase = await createClient()
     const { data, error } = await supabase
       .from('note_documents')
       .select('tags')
@@ -91,15 +93,13 @@ export async function getAllNoteTags(): Promise<{ success: boolean; tags: string
 
 export async function getNoteDocumentById(id: string) {
   try {
-    const supabase = await createClient()
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
+    const user = await getServerUser()
 
     if (!user) {
       return { success: false, error: 'Unauthorized', document: null }
     }
 
+    const supabase = await createClient()
     const { data: document, error } = await supabase
       .from('note_documents')
       .select('*')

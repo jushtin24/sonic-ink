@@ -24,23 +24,26 @@ export function usePdfDocument(signedUrl: string) {
 
   useEffect(() => {
     let cancelled = false
+    let loadingTask: pdfjsLib.PDFDocumentLoadingTask | null = null
 
     const load = async () => {
       try {
         if (!pdfjsLib.GlobalWorkerOptions.workerSrc) {
           pdfjsLib.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs'
         }
-        const loadingTask = pdfjsLib.getDocument({
+        loadingTask = pdfjsLib.getDocument({
           url: signedUrl,
           cMapUrl: `https://cdn.jsdelivr.net/npm/pdfjs-dist@${pdfjsLib.version || '6.4.299'}/cmaps/`,
           cMapPacked: true,
         })
         const loadedPdf = await loadingTask.promise
-        if (!cancelled) {
-          setPdfDoc(loadedPdf)
-          setNumPages(loadedPdf.numPages)
-          setPdfLoading(false)
+        if (cancelled) {
+          loadingTask.destroy().catch(() => {})
+          return
         }
+        setPdfDoc(loadedPdf)
+        setNumPages(loadedPdf.numPages)
+        setPdfLoading(false)
       } catch (err: unknown) {
         if (!cancelled) {
           console.error('Error loading PDF document:', err)
@@ -53,6 +56,9 @@ export function usePdfDocument(signedUrl: string) {
     load()
     return () => {
       cancelled = true
+      if (loadingTask) {
+        loadingTask.destroy().catch(() => {})
+      }
     }
   }, [signedUrl])
 

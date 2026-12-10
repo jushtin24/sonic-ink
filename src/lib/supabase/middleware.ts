@@ -33,7 +33,8 @@ export async function updateSession(request: NextRequest) {
   const pathname = request.nextUrl.pathname
   const isLoginRoute = pathname.startsWith('/login')
   const isAuthCallbackRoute = pathname.startsWith('/auth')
-  const isPublicRoute = isLoginRoute || isAuthCallbackRoute
+  const isApiRoute = pathname.startsWith('/api/')
+  const isPublicRoute = isLoginRoute || isAuthCallbackRoute || isApiRoute
 
   // Redirect unauthenticated users away from protected routes
   if (!user && !isPublicRoute) {
