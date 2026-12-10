@@ -15,6 +15,9 @@ export const HIGHLIGHT_COLORS: HighlightColorOption[] = [
 export function normalizeUrl(raw: string): string {
   const trimmed = raw.trim()
   if (!trimmed) return ''
+  if (/^(javascript|vbscript|data):/i.test(trimmed)) {
+    return ''
+  }
   if (/^(https?:\/\/|mailto:|tel:)/i.test(trimmed)) {
     return trimmed
   }

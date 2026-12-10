@@ -1,7 +1,8 @@
 'use client'
 
 import * as React from 'react'
-import { useState, useEffect, useCallback, useTransition } from 'react'
+import { useState, useEffect, useCallback, useTransition, useRef, useSyncExternalStore } from 'react'
+import dynamic from 'next/dynamic'
 import { useRouter } from 'next/navigation'
 import { useEditor, useEditorState, EditorContent } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
@@ -13,14 +14,13 @@ import { TableKit } from '@tiptap/extension-table'
 import { ColumnBlock, ColumnItem } from './column-extension'
 import { NoteDocument } from '@/src/types/notes'
 import { updateNoteDocument, deleteNoteDocument } from '@/src/app/actions/notes'
+import { toast } from '@/src/components/ui/toast'
 import { NoteHeader } from './note-header'
 import { TiptapToolbar } from './tiptap-toolbar'
-import { AiScanDialog } from './ai-scan-dialog'
 import { NoteBubbleMenu } from './note-bubble-menu'
 import { SlashCommandMenu } from './slash-command-menu'
 import { FindReplaceBar } from './find-replace-bar'
 import { NoteOutline } from './note-outline'
-import { exportNotePdfWithToast } from '../note-pdf-export'
 import { Badge } from '@/src/components/ui/badge'
 import { Button } from '@/src/components/ui/button'
 import {
@@ -80,6 +80,28 @@ const EDITOR_EXTENSIONS = [
   ColumnItem,
 ]
 
+const AiScanDialog = dynamic(
+  () => import('./ai-scan-dialog').then((m) => m.AiScanDialog),
+  { ssr: false }
+)
+
+const docMetricsCache = new WeakMap<
+  object,
+  { words: number; characters: number }
+>()
+
+function useIsXlDesktop() {
+  return useSyncExternalStore(
+    (onChange) => {
+      const mql = window.matchMedia('(min-width: 1280px)')
+      mql.addEventListener('change', onChange)
+      return () => mql.removeEventListener('change', onChange)
+    },
+    () => window.matchMedia('(min-width: 1280px)').matches,
+    () => true
+  )
+}
+
 interface NoteEditorProps {
   initialNote: NoteDocument
   availableTags?: string[]
@@ -105,11 +127,20 @@ export function NoteEditor({
   )
 
   const [aiScanOpen, setAiScanOpen] = useState(false)
+  const [hasOpenedAiScan, setHasOpenedAiScan] = useState(false)
   const [findOpen, setFindOpen] = useState(false)
   const [outlineOpen, setOutlineOpen] = useState(false)
   const [unsavedLeaveOpen, setUnsavedLeaveOpen] = useState(false)
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)
   const [isDeleting, startDeleteTransition] = useTransition()
+  const saveSuccessTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const isXlDesktop = useIsXlDesktop()
+
+  useEffect(() => {
+    return () => {
+      if (saveSuccessTimerRef.current) clearTimeout(saveSuccessTimerRef.current)
+    }
+  }, [])
 
   const editor = useEditor(
     {
@@ -163,9 +194,22 @@ export function NoteEditor({
         setIsDirty(false)
         setSaveSuccess(true)
         setLastSavedAt(res.document?.updated_at || new Date().toISOString())
-        setTimeout(() => setSaveSuccess(false), 2500)
+        if (saveSuccessTimerRef.current) clearTimeout(saveSuccessTimerRef.current)
+        saveSuccessTimerRef.current = setTimeout(() => setSaveSuccess(false), 2500)
         return true
       }
+      toast.add({
+        title: 'Save Failed',
+        description: res.error || 'Could not save your note.',
+        type: 'error',
+      })
+      return false
+    } catch (err: unknown) {
+      toast.add({
+        title: 'Save Failed',
+        description: err instanceof Error ? err.message : 'Could not save your note.',
+        type: 'error',
+      })
       return false
     } finally {
       setIsSaving(false)
@@ -196,11 +240,17 @@ export function NoteEditor({
       if (!ed) {
         return { words: 0, characters: 0, isColumns: false }
       }
-      const text = ed.getText({ blockSeparator: ' ' }).trim()
-      const words = text ? text.split(/\s+/).filter(Boolean).length : 0
+      const doc = ed.state.doc
+      let cached = docMetricsCache.get(doc)
+      if (!cached) {
+        const text = ed.getText({ blockSeparator: ' ' }).trim()
+        const words = text ? text.split(/\s+/).filter(Boolean).length : 0
+        cached = { words, characters: text.length }
+        docMetricsCache.set(doc, cached)
+      }
       return {
-        words,
-        characters: text.length,
+        words: cached.words,
+        characters: cached.characters,
         isColumns: ed.isActive('columnBlock'),
       }
     },
@@ -210,6 +260,7 @@ export function NoteEditor({
     if (isExporting) return
     setIsExporting(true)
     try {
+      const { exportNotePdfWithToast } = await import('../note-pdf-export')
       await exportNotePdfWithToast({
         title,
         tags,
@@ -269,8 +320,19 @@ export function NoteEditor({
       if (res.success) {
         setDeleteConfirmOpen(false)
         router.push('/notes')
+      } else {
+        toast.add({
+          title: 'Delete Failed',
+          description: res.error || 'Could not delete note.',
+          type: 'error',
+        })
       }
     })
+  }
+
+  const handleOpenAiScan = () => {
+    setHasOpenedAiScan(true)
+    setAiScanOpen(true)
   }
 
   const unselectedAvailableTags = availableTags.filter(
@@ -295,17 +357,19 @@ export function NoteEditor({
       />
 
       {/* Desktop Toolbar - docked at top for xl+ screens */}
-      <div className="z-20 w-full max-w-full min-w-0 shrink-0 hidden xl:block">
-        <TiptapToolbar
-          variant="desktop"
-          editor={editor}
-          onOpenAiScan={() => setAiScanOpen(true)}
-          findOpen={findOpen}
-          onToggleFind={() => setFindOpen((v) => !v)}
-          outlineOpen={outlineOpen}
-          onToggleOutline={() => setOutlineOpen((v) => !v)}
-        />
-      </div>
+      {isXlDesktop && (
+        <div className="z-20 w-full max-w-full min-w-0 shrink-0 hidden xl:block">
+          <TiptapToolbar
+            variant="desktop"
+            editor={editor}
+            onOpenAiScan={handleOpenAiScan}
+            findOpen={findOpen}
+            onToggleFind={() => setFindOpen((v) => !v)}
+            outlineOpen={outlineOpen}
+            onToggleOutline={() => setOutlineOpen((v) => !v)}
+          />
+        </div>
+      )}
 
       {/* Scrollable Note Document Viewport */}
       <div className="relative flex-1 min-h-0 w-full max-w-full min-w-0 overflow-y-auto rounded-xl border bg-muted/20 p-2 sm:p-4 md:p-6">
@@ -414,7 +478,7 @@ export function NoteEditor({
         </div>
 
         {/* In-Note Find & Replace */}
-        {editor && (
+        {editor && findOpen && (
           <FindReplaceBar
             editor={editor}
             open={findOpen}
@@ -491,7 +555,7 @@ export function NoteEditor({
         </div>
 
         {/* Collapsible Document Outline */}
-        {editor && (
+        {editor && outlineOpen && (
           <NoteOutline
             editor={editor}
             open={outlineOpen}
@@ -502,24 +566,28 @@ export function NoteEditor({
       </div>
 
       {/* Mobile Toolbar - docked at bottom for screens < xl */}
-      <div className="z-20 w-full max-w-full min-w-0 shrink-0 block xl:hidden">
-        <TiptapToolbar
-          variant="mobile"
-          editor={editor}
-          onOpenAiScan={() => setAiScanOpen(true)}
-          findOpen={findOpen}
-          onToggleFind={() => setFindOpen((v) => !v)}
-          outlineOpen={outlineOpen}
-          onToggleOutline={() => setOutlineOpen((v) => !v)}
-        />
-      </div>
+      {!isXlDesktop && (
+        <div className="z-20 w-full max-w-full min-w-0 shrink-0 block xl:hidden">
+          <TiptapToolbar
+            variant="mobile"
+            editor={editor}
+            onOpenAiScan={handleOpenAiScan}
+            findOpen={findOpen}
+            onToggleFind={() => setFindOpen((v) => !v)}
+            outlineOpen={outlineOpen}
+            onToggleOutline={() => setOutlineOpen((v) => !v)}
+          />
+        </div>
+      )}
 
       {/* AI Multi-File & Page-Rotation Scanner Modal */}
-      <AiScanDialog
-        open={aiScanOpen}
-        onOpenChange={setAiScanOpen}
-        onInsertExtractedHtml={handleInsertExtractedHtml}
-      />
+      {hasOpenedAiScan && (
+        <AiScanDialog
+          open={aiScanOpen}
+          onOpenChange={setAiScanOpen}
+          onInsertExtractedHtml={handleInsertExtractedHtml}
+        />
+      )}
 
       {/* Unsaved Changes Confirmation Dialog */}
       <Dialog open={unsavedLeaveOpen} onOpenChange={setUnsavedLeaveOpen}>

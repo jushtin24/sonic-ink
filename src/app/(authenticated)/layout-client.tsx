@@ -1,8 +1,6 @@
 'use client'
 
-import type { User } from '@supabase/supabase-js'
-
-import { AppSidebar } from '@/src/components/app-sidebar'
+import { AppSidebar, type SidebarUser } from '@/src/components/app-sidebar'
 import {
   SidebarProvider,
   SidebarTrigger,
@@ -13,7 +11,7 @@ export default function AuthenticatedLayoutClient({
   user,
   children,
 }: {
-  user: User
+  user: SidebarUser
   children: React.ReactNode
 }) {
   return (

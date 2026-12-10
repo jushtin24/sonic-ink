@@ -2,9 +2,12 @@
 
 import * as React from 'react'
 import { useState, useMemo } from 'react'
-import { HighlightDocument } from '@/src/types/highlight'
+import dynamic from 'next/dynamic'
+import type {
+  HighlightDocument,
+  HighlightDocumentListItem,
+} from '@/src/types/highlight'
 import { DocumentCard } from './document-card'
-import { UploadDialog } from './upload-dialog'
 import { Button } from '@/src/components/ui/button'
 import { Input } from '@/src/components/ui/input'
 import { Badge } from '@/src/components/ui/badge'
@@ -16,30 +19,40 @@ import {
   SlidersHorizontal,
 } from 'lucide-react'
 
+const UploadDialog = dynamic(
+  () => import('./upload-dialog').then((m) => m.UploadDialog),
+  { ssr: false }
+)
+
 interface DocumentListProps {
-  initialDocuments: HighlightDocument[]
-  initialTags: string[]
+  initialDocuments: HighlightDocumentListItem[]
+  initialTags?: string[]
 }
 
 export function DocumentList({
   initialDocuments,
-  initialTags,
 }: DocumentListProps) {
-  const [documents, setDocuments] = useState<HighlightDocument[]>(initialDocuments)
+  const [documents, setDocuments] = useState<HighlightDocumentListItem[]>(initialDocuments)
+  const [prevInitial, setPrevInitial] = useState(initialDocuments)
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedTag, setSelectedTag] = useState<string>('all')
   const [uploadOpen, setUploadOpen] = useState(false)
 
-  // Compute unique tags from all current documents combined with initialTags
+  if (prevInitial !== initialDocuments) {
+    setPrevInitial(initialDocuments)
+    setDocuments(initialDocuments)
+  }
+
+  // Compute unique tags strictly from current documents
   const allTags = useMemo(() => {
-    const set = new Set<string>(initialTags)
+    const set = new Set<string>()
     documents.forEach((d) => {
       d.tags?.forEach((t) => {
         if (t && t.trim()) set.add(t.trim().toLowerCase())
       })
     })
     return Array.from(set).sort()
-  }, [documents, initialTags])
+  }, [documents])
 
   // Filtered documents
   const filteredDocuments = useMemo(() => {
@@ -65,7 +78,16 @@ export function DocumentList({
 
   const handleUpdated = (updated: HighlightDocument) => {
     setDocuments((prev) =>
-      prev.map((d) => (d.id === updated.id ? updated : d))
+      prev.map((d) =>
+        d.id === updated.id
+          ? {
+              ...d,
+              title: updated.title,
+              tags: updated.tags,
+              updated_at: updated.updated_at,
+            }
+          : d
+      )
     )
   }
 
@@ -210,11 +232,13 @@ export function DocumentList({
       )}
 
       {/* Upload Dialog */}
-      <UploadDialog
-        open={uploadOpen}
-        onOpenChange={setUploadOpen}
-        availableTags={allTags}
-      />
+      {uploadOpen && (
+        <UploadDialog
+          open={uploadOpen}
+          onOpenChange={setUploadOpen}
+          availableTags={allTags}
+        />
+      )}
     </div>
   )
 }

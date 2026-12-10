@@ -1,12 +1,15 @@
 'use client'
 
 import { usePathname } from 'next/navigation'
-import type { User } from '@supabase/supabase-js'
 import Link from 'next/link'
 import Image from 'next/image'
 import { LayoutDashboard, LogOut, Settings, User2, NotebookText, Highlighter } from 'lucide-react'
 import { signOut } from '@/src/app/actions/auth'
-import { getUserDisplayName } from '@/src/lib/user'
+
+export interface SidebarUser {
+  displayName: string
+  email: string | null
+}
 
 import {
   Sidebar,
@@ -51,9 +54,9 @@ const comingSoonNavItems: {
   icon: typeof LayoutDashboard
 }[] = []
 
-export function AppSidebar({ user }: { user: User }) {
+export function AppSidebar({ user }: { user: SidebarUser }) {
   const pathname = usePathname()
-  const displayName = getUserDisplayName(user, 'Sonic Ink User')
+  const displayName = user.displayName || 'Sonic Ink User'
 
   return (
     <Sidebar collapsible="icon">
@@ -69,7 +72,7 @@ export function AppSidebar({ user }: { user: User }) {
               width={32}
               height={32}
               className="size-8 object-contain"
-              priority
+              preload
             />
           </div>
           <span className="font-bold text-xl tracking-tight truncate group-data-[collapsible=icon]:hidden">

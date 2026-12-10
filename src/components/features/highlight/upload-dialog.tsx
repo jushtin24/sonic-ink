@@ -190,6 +190,8 @@ export function UploadDialog({
           {/* Drag and Drop Zone */}
           {!file ? (
             <div
+              role="button"
+              tabIndex={0}
               onDragOver={(e) => {
                 e.preventDefault()
                 setIsDragging(true)
@@ -197,6 +199,12 @@ export function UploadDialog({
               onDragLeave={() => setIsDragging(false)}
               onDrop={handleDrop}
               onClick={() => fileInputRef.current?.click()}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault()
+                  fileInputRef.current?.click()
+                }
+              }}
               className={`flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed p-6 text-center transition-all ${
                 isDragging
                   ? 'border-primary bg-primary/5'

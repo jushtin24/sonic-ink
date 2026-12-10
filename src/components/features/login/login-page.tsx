@@ -67,7 +67,7 @@ export function LoginPage({
     <div className="flex min-h-svh flex-col items-center justify-center gap-6 bg-muted/40 p-6 md:p-10">
       <div className="flex w-full max-w-sm flex-col gap-6">
         <Link
-          href="/"
+          href="/login"
           className="flex items-center justify-center self-center transition-opacity hover:opacity-90"
         >
           <Image
@@ -76,7 +76,7 @@ export function LoginPage({
             width={240}
             height={96}
             className="h-14 w-auto object-contain"
-            priority
+            preload
           />
         </Link>
 

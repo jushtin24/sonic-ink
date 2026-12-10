@@ -162,6 +162,8 @@ export async function exportAnnotatedPdf({
 
     // Export overlay to PNG data URL and embed in PDF
     const pngDataUrl = exportCanvas.toDataURL('image/png')
+    exportCanvas.width = 0
+    exportCanvas.height = 0
     const embeddedPng = await pdfLibDoc.embedPng(pngDataUrl)
 
     // pdf-lib origin is bottom-left
@@ -210,6 +212,6 @@ export async function exportAnnotatedPdf({
   window.document.body.appendChild(a)
   a.click()
   window.document.body.removeChild(a)
-  URL.revokeObjectURL(blobUrl)
+  window.setTimeout(() => URL.revokeObjectURL(blobUrl), 1000)
 }
 

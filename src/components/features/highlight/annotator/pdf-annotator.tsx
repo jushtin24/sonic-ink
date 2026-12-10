@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { useState, useEffect, useCallback, useTransition } from 'react'
+import { useState, useEffect, useCallback, useTransition, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import {
   HighlightDocument,
@@ -16,8 +16,8 @@ import {
   updateHighlightDocument,
   deleteHighlightDocument,
 } from '@/src/app/actions/highlight'
+import { toast } from '@/src/components/ui/toast'
 import { soundManager } from './sound-manager'
-import { exportAnnotatedPdf } from './pdf-export'
 import { usePdfDocument } from './use-pdf-document'
 import { usePdfDrawing } from './use-pdf-drawing'
 import { PdfViewport } from './pdf-viewport'
@@ -72,6 +72,18 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)
   const [isDeleting, startDeleteTransition] = useTransition()
   const [unsavedLeaveOpen, setUnsavedLeaveOpen] = useState(false)
+  const saveSuccessTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const noteModalRef = useRef<TextNoteModalState | null>(null)
+
+  useEffect(() => {
+    noteModalRef.current = noteModal
+  }, [noteModal])
+
+  useEffect(() => {
+    return () => {
+      if (saveSuccessTimerRef.current) clearTimeout(saveSuccessTimerRef.current)
+    }
+  }, [])
 
   const {
     pdfDoc, numPages, currentPage, pdfLoading, pdfError, zoom, setZoom,
@@ -129,46 +141,52 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
     setNoteModal(null)
   }, [noteModal, handleDeleteText, getPageAnnotations, annotations, updateAnnotationsState])
 
-  const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>, pageNumber: number) => {
-    if (noteModal) {
-      if (noteModal.text.trim()) {
-        handleSaveTextNote()
-      } else {
-        setNoteModal(null)
+  const handleCanvasClick = useCallback(
+    (e: React.MouseEvent<HTMLCanvasElement>, pageNumber: number) => {
+      const currentModal = noteModalRef.current
+      if (currentModal) {
+        if (currentModal.text.trim()) {
+          handleSaveTextNote()
+        } else {
+          setNoteModal(null)
+        }
+        return
       }
-      return
-    }
-    if (currentTool !== 'text') return
-    const rect = e.currentTarget.getBoundingClientRect()
-    setNoteModal({
-      pageNumber,
-      textId: null,
-      text: '',
-      x: Math.round(((e.clientX - rect.left) / zoom) * 10) / 10,
-      y: Math.round(((e.clientY - rect.top) / zoom) * 10) / 10,
-      color: textColor,
-      fontSize: textSize,
-      style: textStyle,
-    })
-  }
+      if (currentTool !== 'text') return
+      const rect = e.currentTarget.getBoundingClientRect()
+      setNoteModal({
+        pageNumber,
+        textId: null,
+        text: '',
+        x: Math.round(((e.clientX - rect.left) / zoom) * 10) / 10,
+        y: Math.round(((e.clientY - rect.top) / zoom) * 10) / 10,
+        color: textColor,
+        fontSize: textSize,
+        style: textStyle,
+      })
+    },
+    [currentTool, zoom, textColor, textSize, textStyle, handleSaveTextNote]
+  )
 
-  const handleEditText = (
-    pageNumber: number, textId: string, currentVal: string, currentItem?: TextAnnotation
-  ) => {
-    if (noteModal && noteModal.textId !== textId && noteModal.text.trim()) {
-      handleSaveTextNote()
-    }
-    setNoteModal({
-      pageNumber,
-      textId,
-      text: currentVal,
-      x: currentItem?.x ?? 0,
-      y: currentItem?.y ?? 0,
-      color: currentItem?.color ?? textColor,
-      fontSize: currentItem?.fontSize ?? textSize,
-      style: currentItem?.style ?? textStyle,
-    })
-  }
+  const handleEditText = useCallback(
+    (pageNumber: number, textId: string, currentVal: string, currentItem?: TextAnnotation) => {
+      const currentModal = noteModalRef.current
+      if (currentModal && currentModal.textId !== textId && currentModal.text.trim()) {
+        handleSaveTextNote()
+      }
+      setNoteModal({
+        pageNumber,
+        textId,
+        text: currentVal,
+        x: currentItem?.x ?? 0,
+        y: currentItem?.y ?? 0,
+        color: currentItem?.color ?? textColor,
+        fontSize: currentItem?.fontSize ?? textSize,
+        style: currentItem?.style ?? textStyle,
+      })
+    },
+    [textColor, textSize, textStyle, handleSaveTextNote]
+  )
 
   const handleTextSizeChange = useCallback((size: number) => {
     setTextSize(size)
@@ -191,9 +209,14 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
       if (res.success) {
         setIsDirty(false)
         setSaveSuccess(true)
-        setTimeout(() => setSaveSuccess(false), 2500)
+        if (saveSuccessTimerRef.current) clearTimeout(saveSuccessTimerRef.current)
+        saveSuccessTimerRef.current = setTimeout(() => setSaveSuccess(false), 2500)
       } else {
-        alert(`Error saving document: ${res.error}`)
+        toast.add({
+          title: 'Save Failed',
+          description: res.error || 'Could not save document annotations.',
+          type: 'error',
+        })
       }
     })
   }, [doc.id, annotations, setIsDirty])
@@ -317,7 +340,11 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
         setIsDirty(false)
         router.push('/highlight')
       } else {
-        alert(`Error deleting document: ${res.error}`)
+        toast.add({
+          title: 'Delete Failed',
+          description: res.error || 'Could not delete document.',
+          type: 'error',
+        })
       }
     })
   }
@@ -326,10 +353,15 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
     if (!pdfDoc) return
     setIsDownloading(true)
     try {
+      const { exportAnnotatedPdf } = await import('./pdf-export')
       await exportAnnotatedPdf({ signedUrl, annotations, title: doc.title })
     } catch (err: unknown) {
       console.error('Error exporting annotated PDF:', err)
-      alert(err instanceof Error ? err.message : 'Failed to export annotated PDF')
+      toast.add({
+        title: 'Export Failed',
+        description: err instanceof Error ? err.message : 'Failed to export annotated PDF',
+        type: 'error',
+      })
     } finally {
       setIsDownloading(false)
     }
@@ -475,10 +507,19 @@ export function PdfAnnotator({ document: initialDoc, signedUrl }: PdfAnnotatorPr
           router.push('/highlight')
         }}
         onSaveAndLeave={async () => {
-          await saveDocumentAnnotations(doc.id, annotations)
-          setIsDirty(false)
-          setUnsavedLeaveOpen(false)
-          router.push('/highlight')
+          if (isSaving) return
+          const res = await saveDocumentAnnotations(doc.id, annotations)
+          if (res.success) {
+            setIsDirty(false)
+            setUnsavedLeaveOpen(false)
+            router.push('/highlight')
+          } else {
+            toast.add({
+              title: 'Save Failed',
+              description: res.error || 'Could not save annotations before leaving.',
+              type: 'error',
+            })
+          }
         }}
         deleteConfirmOpen={deleteConfirmOpen}
         setDeleteConfirmOpen={setDeleteConfirmOpen}

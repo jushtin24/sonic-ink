@@ -29,8 +29,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/src/components/ui/dialog'
-import { HighlightDocument } from '@/src/types/highlight'
+import {
+  type HighlightDocument,
+  type HighlightDocumentListItem,
+} from '@/src/types/highlight'
 import { deleteHighlightDocument } from '@/src/app/actions/highlight'
+import { formatDate, formatFileSize } from '@/src/components/features/dashboard/dashboard-utils'
+import { toast } from '@/src/components/ui/toast'
 import { EditDocumentDialog } from './edit-document-dialog'
 import {
   FileText,
@@ -43,7 +48,7 @@ import {
 } from 'lucide-react'
 
 interface DocumentCardProps {
-  document: HighlightDocument
+  document: HighlightDocumentListItem
   onDeleted?: (id: string) => void
   onUpdated?: (updated: HighlightDocument) => void
   onTagClick?: (tag: string) => void
@@ -61,43 +66,23 @@ export function DocumentCard({
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)
   const [isDeleting, startDeleteTransition] = useTransition()
 
-  const formatFileSize = (bytes: number) => {
-    if (!bytes || bytes === 0) return '0 KB'
-    const k = 1024
-    const sizes = ['Bytes', 'KB', 'MB', 'GB']
-    const i = Math.floor(Math.log(bytes) / Math.log(k))
-    return `${parseFloat((bytes / Math.pow(k, i)).toFixed(1))} ${sizes[i]}`
-  }
-
-  const formatDate = (dateStr: string) => {
-    try {
-      const date = new Date(dateStr)
-      return date.toLocaleDateString(undefined, {
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric',
-      })
-    } catch {
-      return dateStr
-    }
-  }
-
   const handleDelete = () => {
     startDeleteTransition(async () => {
       const res = await deleteHighlightDocument(document.id)
       if (res.success) {
         setDeleteConfirmOpen(false)
         if (onDeleted) onDeleted(document.id)
+      } else {
+        toast.add({
+          title: 'Delete Failed',
+          description: res.error || 'Could not delete PDF document.',
+          type: 'error',
+        })
       }
     })
   }
 
-  // Count total marks / strokes
-  const totalStrokes =
-    document.annotations?.reduce(
-      (sum, p) => sum + (p.strokes?.length || 0) + (p.texts?.length || 0),
-      0
-    ) || 0
+  const totalStrokes = document.annotation_count || 0
 
   return (
     <>

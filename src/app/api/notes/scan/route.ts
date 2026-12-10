@@ -3,6 +3,12 @@ import { GoogleGenAI } from '@google/genai'
 import { createClient } from '@/src/lib/supabase/server'
 import type { ScanPagePayload } from '@/src/types/notes'
 
+export const maxDuration = 60
+
+const MAX_PAGES_PER_REQUEST = 10
+const MAX_TOTAL_BASE64_CHARS = 20 * 1024 * 1024 // ~15MB decoded across batch
+const ALLOWED_IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp'])
+
 function normalizeScannedHtml(rawHtml: string): string {
   let html = rawHtml.trim()
 
@@ -12,11 +18,18 @@ function normalizeScannedHtml(rawHtml: string): string {
     .replace(/\s*```$/i, '')
     .trim()
 
-  // Strip document-level wrappers if emitted
+  // Strip document-level wrappers and dangerous/executable blocks if emitted
   html = html
     .replace(/<!doctype[^>]*>/gi, '')
     .replace(/<head[\s\S]*?<\/head>/gi, '')
+    .replace(/<(script|style|iframe|object|embed|svg)[^>]*>[\s\S]*?<\/\1>/gi, '')
+    .replace(/<(script|iframe|object|embed|link|meta|base)[^>]*\/?>/gi, '')
     .replace(/<\/?(?:html|body)[^>]*>/gi, '')
+
+  // Strip inline event handlers and javascript:/vbscript: URIs
+  html = html
+    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/\s(href|src)\s*=\s*(["'])\s*(?:javascript|vbscript|data):[^"']*\2/gi, '')
 
   // Normalize <h1> down to <h2> and strip <div>/<span> wrappers
   html = html
@@ -81,6 +94,16 @@ export async function POST(request: Request) {
       )
     }
 
+    if (pages.length > MAX_PAGES_PER_REQUEST) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: `Too many pages in a single scan batch (max ${MAX_PAGES_PER_REQUEST}).`,
+        },
+        { status: 400 }
+      )
+    }
+
     // 4. Build multimodal parts for Gemini
     const ai = new GoogleGenAI({
       apiKey: apiKey.trim(),
@@ -106,17 +129,41 @@ Formatting rules:
       },
     ]
 
+    let totalBase64Chars = 0
+    let validPageCount = 0
+
     for (let i = 0; i < pages.length; i++) {
       const page = pages[i]
-      if (!page.base64Data) continue
+      if (!page?.base64Data || typeof page.base64Data !== 'string') continue
 
       // Strip data URL prefix if present (e.g., "data:image/jpeg;base64,...")
       const cleanBase64 = page.base64Data.includes(',')
         ? page.base64Data.split(',')[1]
         : page.base64Data
 
-      const mimeType = page.mimeType || 'image/jpeg'
+      if (!cleanBase64) continue
 
+      const rawMime = (page.mimeType || 'image/jpeg').toLowerCase().trim()
+      const mimeType = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime
+      if (!ALLOWED_IMAGE_MIMES.has(mimeType)) {
+        return NextResponse.json(
+          { success: false, error: `Unsupported image MIME type: ${mimeType}` },
+          { status: 400 }
+        )
+      }
+
+      totalBase64Chars += cleanBase64.length
+      if (totalBase64Chars > MAX_TOTAL_BASE64_CHARS) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: 'Scan batch payload is too large. Please scan fewer pages at once.',
+          },
+          { status: 413 }
+        )
+      }
+
+      validPageCount += 1
       contents.push({
         text: `--- Source: ${page.sourceFileName || 'File'} (Page ${page.pageNumber || i + 1}) ---`,
       })
@@ -126,6 +173,13 @@ Formatting rules:
           data: cleanBase64,
         },
       })
+    }
+
+    if (validPageCount === 0) {
+      return NextResponse.json(
+        { success: false, error: 'No valid image data provided for scanning.' },
+        { status: 400 }
+      )
     }
 
     const response = await ai.models.generateContent({

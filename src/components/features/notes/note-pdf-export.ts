@@ -42,6 +42,35 @@ function sanitizeFilename(name: string): string {
   return cleaned || 'Untitled Note'
 }
 
+function sanitizeNoteHtmlForExport(rawHtml: string): string {
+  const parser = new DOMParser()
+  const doc = parser.parseFromString(rawHtml, 'text/html')
+
+  const forbiddenSelectors =
+    'script, style, iframe, object, embed, link, meta, base, form, svg'
+  doc.querySelectorAll(forbiddenSelectors).forEach((el) => el.remove())
+
+  const allElements = doc.body.querySelectorAll('*')
+  allElements.forEach((el) => {
+    for (const attr of Array.from(el.attributes)) {
+      const name = attr.name.toLowerCase()
+      const value = attr.value.trim().toLowerCase()
+      if (name.startsWith('on') || name === 'srcdoc') {
+        el.removeAttribute(attr.name)
+      } else if (
+        (name === 'href' || name === 'src' || name === 'xlink:href') &&
+        (value.startsWith('javascript:') ||
+          value.startsWith('vbscript:') ||
+          value.startsWith('data:'))
+      ) {
+        el.removeAttribute(attr.name)
+      }
+    }
+  })
+
+  return doc.body.innerHTML
+}
+
 export async function exportNoteToPdf({
   title,
   tags = [],
@@ -60,10 +89,14 @@ export async function exportNoteToPdf({
           .join('')}</div>`
       : ''
 
-  const bodyHtml =
+  const sanitizedBody =
     content && content.trim().length > 0
-      ? content
-      : '<p class="empty-note">No content in this note.</p>'
+      ? sanitizeNoteHtmlForExport(content).trim()
+      : ''
+
+  const bodyHtml = sanitizedBody
+    ? sanitizedBody
+    : '<p class="empty-note">No content in this note.</p>'
 
   const CONTAINER_WIDTH_PX = 794
   const SCALE = 2
@@ -451,6 +484,8 @@ export async function exportNoteToPdf({
       )
 
       const pngDataUrl = pageCanvas.toDataURL('image/png')
+      pageCanvas.width = 0
+      pageCanvas.height = 0
       const pngImage = await pdfDoc.embedPng(pngDataUrl)
       const drawHeightPt = (srcH / SCALE) * pxToPt
 
@@ -503,6 +538,8 @@ export async function exportNoteToPdf({
     }
 
     const pdfBytes = await pdfDoc.save()
+    fullCanvas.width = 0
+    fullCanvas.height = 0
     const blob = new Blob([new Uint8Array(pdfBytes)], {
       type: 'application/pdf',
     })

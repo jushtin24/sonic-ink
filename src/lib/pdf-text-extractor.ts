@@ -165,7 +165,7 @@ export function extractHtmlFromPdfTextContent(textContent: TextContent): {
     if (paragraphBuffer.length === 0) return
     const joined = paragraphBuffer
       .join(' ')
-      .replace(/-\s+/g, '')
+      .replace(/([a-zA-Z])-\s+([a-z])/g, '$1$2')
       .replace(/\s+/g, ' ')
       .trim()
     if (joined) {

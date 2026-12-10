@@ -10,6 +10,10 @@ export interface HighlightDocument {
   updated_at: string
 }
 
+export type HighlightDocumentListItem = Omit<HighlightDocument, 'annotations'> & {
+  annotation_count: number
+}
+
 export type HighlighterColor = 'yellow' | 'blue' | 'red' | 'green'
 
 export type HighlighterMode = 'text' | 'freehand'
