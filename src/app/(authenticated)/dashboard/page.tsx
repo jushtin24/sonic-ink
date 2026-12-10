@@ -1,4 +1,5 @@
 import { createClient } from '@/src/lib/supabase/server'
+import { getUserDisplayName } from '@/src/lib/user'
 import { DashboardView } from '@/src/components/features/dashboard/dashboard-view'
 import type { HighlightDocument } from '@/src/types/highlight'
 import type { NoteDocument } from '@/src/types/notes'
@@ -51,10 +52,12 @@ export default async function DashboardPage() {
     }
   }
 
+  const userName = getUserDisplayName(user, 'Study Partner')
+
   return (
     <div className="mx-auto w-full min-w-0 h-full flex flex-col p-3">
       <DashboardView
-        userEmail={user?.email ?? ''}
+        userName={userName}
         initialDocuments={initialDocuments}
         initialNotes={initialNotes}
       />

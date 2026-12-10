@@ -6,6 +6,7 @@ import Link from 'next/link'
 import Image from 'next/image'
 import { LayoutDashboard, LogOut, Settings, User2, NotebookText, Highlighter } from 'lucide-react'
 import { signOut } from '@/src/app/actions/auth'
+import { getUserDisplayName } from '@/src/lib/user'
 
 import {
   Sidebar,
@@ -52,6 +53,7 @@ const comingSoonNavItems: {
 
 export function AppSidebar({ user }: { user: User }) {
   const pathname = usePathname()
+  const displayName = getUserDisplayName(user, 'Sonic Ink User')
 
   return (
     <Sidebar collapsible="icon">
@@ -134,8 +136,8 @@ export function AppSidebar({ user }: { user: User }) {
                   <User2 className="size-4" />
                 </div>
                 <div className="grid flex-1 text-left text-sm leading-tight">
-                  <span className="truncate font-semibold">{user.email?.split('@')[0]}</span>
-                  <span className="truncate text-xs">Sonic Ink User</span>
+                  <span className="truncate font-semibold">{displayName}</span>
+                  <span className="truncate text-xs text-muted-foreground">{user.email ?? 'Sonic Ink User'}</span>
                 </div>
               </DropdownMenuTrigger>
               <DropdownMenuContent

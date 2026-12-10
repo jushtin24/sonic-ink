@@ -45,13 +45,13 @@ import {
 } from 'lucide-react'
 
 interface DashboardViewProps {
-  userEmail: string
+  userName: string
   initialDocuments: HighlightDocument[]
   initialNotes: NoteDocument[]
 }
 
 export function DashboardView({
-  userEmail,
+  userName,
   initialDocuments,
   initialNotes,
 }: DashboardViewProps) {
@@ -63,7 +63,7 @@ export function DashboardView({
   const [uploadOpen, setUploadOpen] = useState(false)
   const [createNoteOpen, setCreateNoteOpen] = useState(false)
 
-  const displayName = userEmail ? userEmail.split('@')[0] : 'Study Partner'
+  const displayName = userName.trim() || 'Study Partner'
 
   const kpis = useMemo(
     () => computeDashboardKpis(initialDocuments, initialNotes),
