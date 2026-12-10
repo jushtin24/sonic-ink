@@ -1,14 +1,18 @@
 'use client'
 
 import { useMemo, useState } from 'react'
+import dynamic from 'next/dynamic'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import type { HighlightDocument } from '@/src/types/highlight'
-import type { NoteDocument } from '@/src/types/notes'
-import type { WorkspaceFeedFilter } from '@/src/types/dashboard'
-import { UploadDialog } from '@/src/components/features/highlight/upload-dialog'
-import { CreateNoteDialog } from '@/src/components/features/notes/create-note-dialog'
-import { Button } from '@/src/components/ui/button'
+import type {
+  AnnotationBreakdownItem,
+  DashboardKpiMetrics,
+  ExtractedNoteTask,
+  TopicTagStat,
+  UnifiedWorkspaceItem,
+  WorkspaceFeedFilter,
+} from '@/src/types/dashboard'
+import { Button, buttonVariants } from '@/src/components/ui/button'
 import { Input } from '@/src/components/ui/input'
 import { Badge } from '@/src/components/ui/badge'
 import { Separator } from '@/src/components/ui/separator'
@@ -20,14 +24,8 @@ import {
   SheetTitle,
 } from '@/src/components/ui/sheet'
 import { TooltipProvider } from '@/src/components/ui/tooltip'
-import {
-  buildUnifiedWorkspaceItems,
-  computeAnnotationBreakdown,
-  computeDashboardKpis,
-  computeTopicTagStats,
-  extractTasksFromNotes,
-  formatDate,
-} from './dashboard-utils'
+import { cn } from 'cn'
+import { formatDate } from './dashboard-utils'
 import { DashboardKpiGrid } from './dashboard-kpi-grid'
 import { RecentWorkspaceFeed } from './recent-workspace-feed'
 import { AnnotationBreakdownCard } from './annotation-breakdown-card'
@@ -44,16 +42,42 @@ import {
   X,
 } from 'lucide-react'
 
+const UploadDialog = dynamic(
+  () =>
+    import('@/src/components/features/highlight/upload-dialog').then(
+      (m) => m.UploadDialog
+    ),
+  { ssr: false }
+)
+
+const CreateNoteDialog = dynamic(
+  () =>
+    import('@/src/components/features/notes/create-note-dialog').then(
+      (m) => m.CreateNoteDialog
+    ),
+  { ssr: false }
+)
+
 interface DashboardViewProps {
-  userEmail: string
-  initialDocuments: HighlightDocument[]
-  initialNotes: NoteDocument[]
+  userName: string
+  kpis: DashboardKpiMetrics
+  unifiedItems: UnifiedWorkspaceItem[]
+  breakdown: { total: number; items: AnnotationBreakdownItem[] }
+  noteTasks: {
+    pending: ExtractedNoteTask[]
+    completedCount: number
+    totalCount: number
+  }
+  tagStats: TopicTagStat[]
 }
 
 export function DashboardView({
-  userEmail,
-  initialDocuments,
-  initialNotes,
+  userName,
+  kpis,
+  unifiedItems,
+  breakdown,
+  noteTasks,
+  tagStats,
 }: DashboardViewProps) {
   const router = useRouter()
   const [searchQuery, setSearchQuery] = useState('')
@@ -63,32 +87,7 @@ export function DashboardView({
   const [uploadOpen, setUploadOpen] = useState(false)
   const [createNoteOpen, setCreateNoteOpen] = useState(false)
 
-  const displayName = userEmail ? userEmail.split('@')[0] : 'Study Partner'
-
-  const kpis = useMemo(
-    () => computeDashboardKpis(initialDocuments, initialNotes),
-    [initialDocuments, initialNotes]
-  )
-
-  const unifiedItems = useMemo(
-    () => buildUnifiedWorkspaceItems(initialDocuments, initialNotes),
-    [initialDocuments, initialNotes]
-  )
-
-  const breakdown = useMemo(
-    () => computeAnnotationBreakdown(initialDocuments),
-    [initialDocuments]
-  )
-
-  const noteTasks = useMemo(
-    () => extractTasksFromNotes(initialNotes),
-    [initialNotes]
-  )
-
-  const tagStats = useMemo(
-    () => computeTopicTagStats(initialDocuments, initialNotes),
-    [initialDocuments, initialNotes]
-  )
+  const displayName = userName.trim() || 'Study Partner'
 
   const allAvailableTags = useMemo(
     () => tagStats.map((t) => t.tag).sort(),
@@ -200,19 +199,21 @@ export function DashboardView({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <Link href="/highlight">
-              <Button type="button" variant="ghost" size="sm" className="gap-1.5">
-                <Highlighter className="size-3.5 text-primary" />
-                <span>Highlight</span>
-                <ArrowRight className="size-3" />
-              </Button>
+            <Link
+              href="/highlight"
+              className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'gap-1.5')}
+            >
+              <Highlighter className="size-3.5 text-primary" />
+              <span>Highlight</span>
+              <ArrowRight className="size-3" />
             </Link>
-            <Link href="/notes">
-              <Button type="button" variant="ghost" size="sm" className="gap-1.5">
-                <NotebookText className="size-3.5 text-primary" />
-                <span>Notes</span>
-                <ArrowRight className="size-3" />
-              </Button>
+            <Link
+              href="/notes"
+              className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'gap-1.5')}
+            >
+              <NotebookText className="size-3.5 text-primary" />
+              <span>Notes</span>
+              <ArrowRight className="size-3" />
             </Link>
           </div>
         </div>
@@ -272,13 +273,13 @@ export function DashboardView({
         >
           <SheetContent side="right" className="overflow-y-auto sm:max-w-md">
             <SheetHeader>
-              <SheetTitle className="flex items-center gap-2">
-                <Badge variant="default" className="text-xs">
-                  #{inspectedTag}
+              <SheetTitle className="flex min-w-0 flex-wrap items-center gap-2">
+                <Badge variant="default" className="max-w-full text-xs">
+                  <span className="truncate">#{inspectedTag}</span>
                 </Badge>
                 <span>Topic Collection</span>
               </SheetTitle>
-              <SheetDescription>
+              <SheetDescription className="[overflow-wrap:anywhere]">
                 All PDFs and study notes tagged with #{inspectedTag}.
               </SheetDescription>
             </SheetHeader>
@@ -368,19 +369,23 @@ export function DashboardView({
         </Sheet>
 
         {/* Reuse existing Upload PDF & New Note Modals */}
-        <UploadDialog
-          open={uploadOpen}
-          onOpenChange={setUploadOpen}
-          availableTags={allAvailableTags}
-          onSuccess={() => router.refresh()}
-        />
+        {uploadOpen && (
+          <UploadDialog
+            open={uploadOpen}
+            onOpenChange={setUploadOpen}
+            availableTags={allAvailableTags}
+            onSuccess={() => router.refresh()}
+          />
+        )}
 
-        <CreateNoteDialog
-          open={createNoteOpen}
-          onOpenChange={setCreateNoteOpen}
-          availableTags={allAvailableTags}
-          onSuccess={() => router.refresh()}
-        />
+        {createNoteOpen && (
+          <CreateNoteDialog
+            open={createNoteOpen}
+            onOpenChange={setCreateNoteOpen}
+            availableTags={allAvailableTags}
+            onSuccess={() => router.refresh()}
+          />
+        )}
       </div>
     </TooltipProvider>
   )

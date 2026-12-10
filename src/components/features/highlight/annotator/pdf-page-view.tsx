@@ -62,7 +62,7 @@ export interface PdfPageViewProps {
   scrollContainerRef?: React.RefObject<HTMLDivElement | null>
 }
 
-export function PdfPageView({
+export const PdfPageView = React.memo(function PdfPageView({
   pageNumber,
   totalNumPages,
   pdfDoc,
@@ -93,6 +93,10 @@ export function PdfPageView({
   const highlighterColorRef = useRef(highlighterColor)
   const editorTextareaRef = useRef<HTMLTextAreaElement | null>(null)
 
+  const [isNearViewport, setIsNearViewport] = useState<boolean>(
+    !isContinuous || pageNumber <= 3
+  )
+  const effectiveNearViewport = !isContinuous || isNearViewport
   const [pageBaseSize, setPageBaseSize] = useState<{ width: number; height: number }>({
     width: 612,
     height: 792,
@@ -134,6 +138,32 @@ export function PdfPageView({
     highlighterColorRef.current = highlighterColor
   }, [highlighterColor])
 
+  // Proximity observer for lazy rendering & memory release on large PDFs
+  useEffect(() => {
+    if (!isContinuous) return
+    const el = pageContainerRef.current
+    if (!el) return
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            setIsNearViewport(true)
+          } else if (totalNumPages > 15) {
+            setIsNearViewport(false)
+          }
+        }
+      },
+      {
+        root: scrollContainerRef?.current || null,
+        rootMargin: '800px 0px',
+        threshold: 0,
+      }
+    )
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [isContinuous, totalNumPages, scrollContainerRef])
+
   // IntersectionObserver to report visibility in continuous scroll mode
   useEffect(() => {
     if (!isContinuous || !onVisible || !pageContainerRef.current) return
@@ -158,7 +188,7 @@ export function PdfPageView({
   // Redraw annotations on canvas whenever pageAnnotations or zoom changes
   const redrawAnnotations = useCallback(() => {
     const canvas = annotCanvasRef.current
-    if (!canvas) return
+    if (!canvas || canvas.width === 0 || canvas.height === 0) return
     const ctx = canvas.getContext('2d')
     if (!ctx) return
 
@@ -166,9 +196,16 @@ export function PdfPageView({
     drawStrokesOnCanvas(ctx, pageAnnotations?.strokes || [], zoom)
   }, [pageAnnotations?.strokes, zoom])
 
+  const redrawAnnotationsRef = useRef(redrawAnnotations)
   useEffect(() => {
-    redrawAnnotations()
+    redrawAnnotationsRef.current = redrawAnnotations
   }, [redrawAnnotations])
+
+  useEffect(() => {
+    if (effectiveNearViewport) {
+      redrawAnnotations()
+    }
+  }, [effectiveNearViewport, redrawAnnotations])
 
   // Update selection highlight color on text layer without re-rendering PDF
   useEffect(() => {
@@ -180,8 +217,27 @@ export function PdfPageView({
     }
   }, [highlighterColor])
 
-  // Render base PDF canvas and textLayer
+  // Render base PDF canvas and textLayer (decoupled from annotation strokes!)
   useEffect(() => {
+    const pdfCanvas = pdfCanvasRef.current
+    const annotCanvas = annotCanvasRef.current
+    const textContainer = textLayerRef.current
+
+    if (!effectiveNearViewport) {
+      if (pdfCanvas) {
+        pdfCanvas.width = 0
+        pdfCanvas.height = 0
+      }
+      if (annotCanvas) {
+        annotCanvas.width = 0
+        annotCanvas.height = 0
+      }
+      if (textContainer) {
+        textContainer.innerHTML = ''
+      }
+      return
+    }
+
     let renderTask: pdfjsLib.RenderTask | null = null
     let activeTextLayer: pdfjsLib.TextLayer | null = null
     let cancelled = false
@@ -194,9 +250,6 @@ export function PdfPageView({
         setPageBaseSize({ width: baseViewport.width, height: baseViewport.height })
         const viewport = page.getViewport({ scale: zoom })
 
-        const pdfCanvas = pdfCanvasRef.current
-        const annotCanvas = annotCanvasRef.current
-        const textContainer = textLayerRef.current
         if (!pdfCanvas || !annotCanvas) return
 
         const ctx = pdfCanvas.getContext('2d')
@@ -247,7 +300,7 @@ export function PdfPageView({
           }
         }
 
-        redrawAnnotations()
+        redrawAnnotationsRef.current()
       } catch (err: unknown) {
         if ((err as { name?: string })?.name !== 'RenderingCancelledException') {
           console.error(`Page ${pageNumber} render error:`, err)
@@ -261,7 +314,7 @@ export function PdfPageView({
       if (renderTask) renderTask.cancel()
       if (activeTextLayer) activeTextLayer.cancel()
     }
-  }, [pdfDoc, pageNumber, zoom, redrawAnnotations])
+  }, [pdfDoc, pageNumber, zoom, effectiveNearViewport])
 
   const isHighlighterTextMode = currentTool === 'highlighter' && highlighterMode === 'text'
   const isPanMode = currentTool === 'select'
@@ -390,7 +443,13 @@ export function PdfPageView({
       data-page-number={pageNumber}
       className="flex flex-col items-center shrink-0"
     >
-      <div className="relative shadow-2xl rounded-sm bg-white overflow-hidden transition-all shrink-0">
+      <div
+        className="relative shadow-2xl rounded-sm bg-white overflow-hidden transition-all shrink-0"
+        style={{
+          width: `${pageBaseSize.width * zoom}px`,
+          height: `${pageBaseSize.height * zoom}px`,
+        }}
+      >
         {/* Base PDF Canvas */}
         <canvas ref={pdfCanvasRef} className="block select-none pointer-events-none" />
 
@@ -748,5 +807,5 @@ export function PdfPageView({
       )}
     </div>
   )
-}
+})
 

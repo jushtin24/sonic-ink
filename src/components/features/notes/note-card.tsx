@@ -29,10 +29,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/src/components/ui/dialog'
-import { NoteDocument } from '@/src/types/notes'
-import { deleteNoteDocument } from '@/src/app/actions/notes'
+import type { NoteDocument, NoteDocumentListItem } from '@/src/types/notes'
+import { deleteNoteDocument, getNoteDocumentById } from '@/src/app/actions/notes'
+import { formatDate } from '@/src/components/features/dashboard/dashboard-utils'
+import { toast } from '@/src/components/ui/toast'
 import { EditNoteDialog } from './edit-note-dialog'
-import { exportNotePdfWithToast } from './note-pdf-export'
 import {
   NotebookText,
   MoreVertical,
@@ -45,7 +46,7 @@ import {
 } from 'lucide-react'
 
 interface NoteCardProps {
-  note: NoteDocument
+  note: NoteDocumentListItem
   onDeleted?: (id: string) => void
   onUpdated?: (updated: NoteDocument) => void
   onTagClick?: (tag: string) => void
@@ -68,27 +69,26 @@ export function NoteCard({
     if (isExporting) return
     setIsExporting(true)
     try {
+      const [res, { exportNotePdfWithToast }] = await Promise.all([
+        getNoteDocumentById(note.id),
+        import('./note-pdf-export'),
+      ])
+      if (!res.success || !res.document) {
+        toast.add({
+          title: 'Export Failed',
+          description: res.error || 'Could not load note content for export.',
+          type: 'error',
+        })
+        return
+      }
       await exportNotePdfWithToast({
-        title: note.title,
-        tags: note.tags,
-        content: note.content,
-        updatedAt: note.updated_at || note.created_at,
+        title: res.document.title,
+        tags: res.document.tags,
+        content: res.document.content,
+        updatedAt: res.document.updated_at || res.document.created_at,
       })
     } finally {
       setIsExporting(false)
-    }
-  }
-
-  const formatDate = (dateStr: string) => {
-    try {
-      const date = new Date(dateStr)
-      return date.toLocaleDateString(undefined, {
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric',
-      })
-    } catch {
-      return dateStr
     }
   }
 
@@ -98,6 +98,12 @@ export function NoteCard({
       if (res.success) {
         setDeleteConfirmOpen(false)
         if (onDeleted) onDeleted(note.id)
+      } else {
+        toast.add({
+          title: 'Delete Failed',
+          description: res.error || 'Could not delete note.',
+          type: 'error',
+        })
       }
     })
   }

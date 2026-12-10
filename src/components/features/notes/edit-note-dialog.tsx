@@ -14,12 +14,12 @@ import { Button } from '@/src/components/ui/button'
 import { Input } from '@/src/components/ui/input'
 import { Label } from '@/src/components/ui/label'
 import { updateNoteDocument } from '@/src/app/actions/notes'
-import { NoteDocument } from '@/src/types/notes'
+import type { NoteDocument, NoteDocumentListItem } from '@/src/types/notes'
 import { TagSelectorInput } from '@/src/components/features/highlight/tag-selector-input'
 import { Loader2 } from 'lucide-react'
 
 interface EditNoteDialogProps {
-  note: NoteDocument | null
+  note: NoteDocument | NoteDocumentListItem | null
   open: boolean
   onOpenChange: (open: boolean) => void
   onSuccess?: (updated: NoteDocument) => void
@@ -32,7 +32,7 @@ function EditNoteForm({
   onSuccess,
   availableTags,
 }: {
-  note: NoteDocument
+  note: NoteDocument | NoteDocumentListItem
   onClose: () => void
   onSuccess?: (updated: NoteDocument) => void
   availableTags: string[]
@@ -133,7 +133,7 @@ export function EditNoteDialog({
 
         {note && (
           <EditNoteForm
-            key={note.id}
+            key={`${note.id}-${note.updated_at}`}
             note={note}
             onClose={() => onOpenChange(false)}
             onSuccess={onSuccess}

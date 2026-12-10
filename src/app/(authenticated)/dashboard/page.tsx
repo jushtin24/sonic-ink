@@ -1,4 +1,6 @@
-import { createClient } from '@/src/lib/supabase/server'
+import { createClient, getServerUser } from '@/src/lib/supabase/server'
+import { getUserDisplayName } from '@/src/lib/user'
+import { computeDashboardSummary } from '@/src/components/features/dashboard/dashboard-utils'
 import { DashboardView } from '@/src/components/features/dashboard/dashboard-view'
 import type { HighlightDocument } from '@/src/types/highlight'
 import type { NoteDocument } from '@/src/types/notes'
@@ -6,24 +8,22 @@ import type { NoteDocument } from '@/src/types/notes'
 export const dynamic = 'force-dynamic'
 
 export default async function DashboardPage() {
-  const supabase = await createClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
+  const user = await getServerUser()
 
   let initialDocuments: HighlightDocument[] = []
   let initialNotes: NoteDocument[] = []
 
   if (user) {
+    const supabase = await createClient()
     const [highlightResult, notesResult] = await Promise.all([
       supabase
         .from('highlight_documents')
-        .select('*')
+        .select('id, user_id, title, file_path, file_size, tags, annotations, created_at, updated_at')
         .eq('user_id', user.id)
         .order('updated_at', { ascending: false }),
       supabase
         .from('note_documents')
-        .select('*')
+        .select('id, user_id, title, tags, content, plain_text, created_at, updated_at')
         .eq('user_id', user.id)
         .order('updated_at', { ascending: false }),
     ])
@@ -51,12 +51,18 @@ export default async function DashboardPage() {
     }
   }
 
+  const userName = getUserDisplayName(user, 'Study Partner')
+  const summary = computeDashboardSummary(initialDocuments, initialNotes)
+
   return (
     <div className="mx-auto w-full min-w-0 h-full flex flex-col p-3">
       <DashboardView
-        userEmail={user?.email ?? ''}
-        initialDocuments={initialDocuments}
-        initialNotes={initialNotes}
+        userName={userName}
+        kpis={summary.kpis}
+        unifiedItems={summary.unifiedItems}
+        breakdown={summary.breakdown}
+        noteTasks={summary.noteTasks}
+        tagStats={summary.tagStats}
       />
     </div>
   )

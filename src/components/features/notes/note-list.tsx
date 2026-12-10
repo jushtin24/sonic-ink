@@ -2,9 +2,9 @@
 
 import * as React from 'react'
 import { useState, useMemo } from 'react'
-import { NoteDocument } from '@/src/types/notes'
+import dynamic from 'next/dynamic'
+import type { NoteDocument, NoteDocumentListItem } from '@/src/types/notes'
 import { NoteCard } from './note-card'
-import { CreateNoteDialog } from './create-note-dialog'
 import { Button } from '@/src/components/ui/button'
 import { Input } from '@/src/components/ui/input'
 import { Badge } from '@/src/components/ui/badge'
@@ -16,27 +16,38 @@ import {
   SlidersHorizontal,
 } from 'lucide-react'
 
+const CreateNoteDialog = dynamic(
+  () => import('./create-note-dialog').then((m) => m.CreateNoteDialog),
+  { ssr: false }
+)
+
 interface NoteListProps {
-  initialNotes: NoteDocument[]
-  initialTags: string[]
+  initialNotes: NoteDocumentListItem[]
+  initialTags?: string[]
 }
 
-export function NoteList({ initialNotes, initialTags }: NoteListProps) {
-  const [notes, setNotes] = useState<NoteDocument[]>(initialNotes)
+export function NoteList({ initialNotes }: NoteListProps) {
+  const [notes, setNotes] = useState<NoteDocumentListItem[]>(initialNotes)
+  const [prevInitial, setPrevInitial] = useState(initialNotes)
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedTag, setSelectedTag] = useState<string>('all')
   const [createOpen, setCreateOpen] = useState(false)
 
-  // Compute unique tags from all current notes combined with initialTags
+  if (prevInitial !== initialNotes) {
+    setPrevInitial(initialNotes)
+    setNotes(initialNotes)
+  }
+
+  // Compute unique tags strictly from current notes
   const allTags = useMemo(() => {
-    const set = new Set<string>(initialTags)
+    const set = new Set<string>()
     notes.forEach((n) => {
       n.tags?.forEach((t) => {
         if (t && t.trim()) set.add(t.trim().toLowerCase())
       })
     })
     return Array.from(set).sort()
-  }, [notes, initialTags])
+  }, [notes])
 
   // Filtered notes
   const filteredNotes = useMemo(() => {
@@ -61,7 +72,19 @@ export function NoteList({ initialNotes, initialTags }: NoteListProps) {
   }
 
   const handleUpdated = (updated: NoteDocument) => {
-    setNotes((prev) => prev.map((n) => (n.id === updated.id ? updated : n)))
+    setNotes((prev) =>
+      prev.map((n) =>
+        n.id === updated.id
+          ? {
+              ...n,
+              title: updated.title,
+              tags: updated.tags,
+              plain_text: updated.plain_text,
+              updated_at: updated.updated_at,
+            }
+          : n
+      )
+    )
   }
 
   return (
@@ -206,11 +229,13 @@ export function NoteList({ initialNotes, initialTags }: NoteListProps) {
       )}
 
       {/* Create Note Dialog */}
-      <CreateNoteDialog
-        open={createOpen}
-        onOpenChange={setCreateOpen}
-        availableTags={allTags}
-      />
+      {createOpen && (
+        <CreateNoteDialog
+          open={createOpen}
+          onOpenChange={setCreateOpen}
+          availableTags={allTags}
+        />
+      )}
     </div>
   )
 }

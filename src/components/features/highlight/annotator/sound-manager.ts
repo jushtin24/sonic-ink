@@ -6,6 +6,7 @@ class SoundManager {
   private audioBuffers: Map<string, AudioBuffer> = new Map()
   private audioElements: Map<string, HTMLAudioElement> = new Map()
   private preloadPromise: Promise<void> | null = null
+  private decodingUrls: Set<string> = new Set()
   private isMuted: boolean = false
   private volume: number = 50 // 0 to 100, default 50%
   private lastPreviewTime: number = 0
@@ -37,23 +38,49 @@ class SoundManager {
     }
   }
 
+  private getOrCreateFallbackAudio(soundUrl: string): HTMLAudioElement | null {
+    try {
+      let audio = this.audioElements.get(soundUrl)
+      if (!audio) {
+        audio = new Audio(soundUrl)
+        audio.preload = 'auto'
+        audio.volume = 0.8
+        this.audioElements.set(soundUrl, audio)
+      }
+      return audio
+    } catch {
+      return null
+    }
+  }
+
   private decodePendingBuffers() {
     if (!this.audioContext) return
     this.rawBuffers.forEach((raw, url) => {
-      if (!this.audioBuffers.has(url) && this.audioContext) {
-        try {
-          this.audioContext
-            .decodeAudioData(raw.slice(0))
-            .then((decoded) => {
-              this.audioBuffers.set(url, decoded)
-            })
-            .catch(() => {})
-        } catch {}
+      if (this.audioBuffers.has(url) || this.decodingUrls.has(url) || !this.audioContext) {
+        return
+      }
+      this.decodingUrls.add(url)
+      try {
+        this.audioContext
+          .decodeAudioData(raw.slice(0))
+          .then((decoded) => {
+            this.audioBuffers.set(url, decoded)
+            this.rawBuffers.delete(url)
+          })
+          .catch(() => {})
+          .finally(() => {
+            this.decodingUrls.delete(url)
+          })
+      } catch {
+        this.decodingUrls.delete(url)
       }
     })
   }
 
   public unlockAudio() {
+    if (this.audioContext?.state === 'running' && this.rawBuffers.size === 0) {
+      return
+    }
     this.initContext()
     this.decodePendingBuffers()
   }
@@ -68,22 +95,11 @@ class SoundManager {
       ...Object.values(HIGHLIGHTER_SOUND_MAP).map((h) => h.sound),
     ]
 
-    soundUrls.forEach((url) => {
-      try {
-        if (!this.audioElements.has(url)) {
-          const audio = new Audio(url)
-          audio.preload = 'auto'
-          audio.volume = 0.8
-          this.audioElements.set(url, audio)
-        }
-      } catch {}
-    })
-
     this.preloadPromise = (async () => {
       await Promise.all(
         soundUrls.map(async (url) => {
           try {
-            if (!this.rawBuffers.has(url)) {
+            if (!this.rawBuffers.has(url) && !this.audioBuffers.has(url)) {
               const res = await fetch(url)
               if (res.ok) {
                 const arrayBuffer = await res.arrayBuffer()
@@ -91,14 +107,20 @@ class SoundManager {
               }
             }
 
-            if (this.rawBuffers.has(url) && !this.audioBuffers.has(url)) {
+            if (this.rawBuffers.has(url) && !this.audioBuffers.has(url) && !this.decodingUrls.has(url)) {
               this.initContext()
               if (this.audioContext) {
                 const raw = this.rawBuffers.get(url)!
+                this.decodingUrls.add(url)
                 try {
                   const decoded = await this.audioContext.decodeAudioData(raw.slice(0))
                   this.audioBuffers.set(url, decoded)
-                } catch {}
+                  this.rawBuffers.delete(url)
+                } catch {
+                  // Keep raw buffer until user gesture unlocks AudioContext
+                } finally {
+                  this.decodingUrls.delete(url)
+                }
               }
             }
           } catch (err) {
@@ -263,7 +285,7 @@ class SoundManager {
       } catch {}
     }
 
-    const fallback = this.audioElements.get(soundUrl)
+    const fallback = this.getOrCreateFallbackAudio(soundUrl)
     try {
       const clone = fallback
         ? (fallback.cloneNode() as HTMLAudioElement)
@@ -336,7 +358,7 @@ class SoundManager {
     }
 
     try {
-      const preloaded = this.audioElements.get(soundUrl)
+      const preloaded = this.getOrCreateFallbackAudio(soundUrl)
       const audio = preloaded ? (preloaded.cloneNode() as HTMLAudioElement) : new Audio(soundUrl)
       audio.volume = Math.min(1.0, Math.max(0, effectiveGain))
       audio.loop = true

@@ -227,7 +227,7 @@ export function NoteBubbleMenu({ editor }: NoteBubbleMenuProps) {
                 }
               }}
               placeholder="https://example.com"
-              className="flex-1 rounded-md border bg-background px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-primary"
+              className="min-w-0 flex-1 rounded-md border bg-background px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-primary"
               autoFocus
             />
             <Button type="button" size="xs" onClick={applyLink}>

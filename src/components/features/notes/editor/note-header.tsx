@@ -41,15 +41,21 @@ export function NoteHeader({
   onExportPdf,
   onOpenDeleteConfirm,
 }: NoteHeaderProps) {
+  const isClient = React.useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false
+  )
+
   const formattedSavedTime = React.useMemo(() => {
-    if (!lastSavedAt) return null
+    if (!isClient || !lastSavedAt) return null
     const d = new Date(lastSavedAt)
     if (Number.isNaN(d.getTime())) return null
     return d.toLocaleTimeString(undefined, {
       hour: 'numeric',
       minute: '2-digit',
     })
-  }, [lastSavedAt])
+  }, [isClient, lastSavedAt])
 
   return (
     <TooltipProvider delay={150}>

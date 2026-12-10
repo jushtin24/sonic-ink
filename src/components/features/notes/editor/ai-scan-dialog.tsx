@@ -2,7 +2,6 @@
 
 import * as React from 'react'
 import { useState, useRef, useEffect } from 'react'
-import * as pdfjsLib from 'pdfjs-dist'
 import {
   Dialog,
   DialogContent,
@@ -33,10 +32,6 @@ import {
   X,
 } from 'lucide-react'
 import { cn } from 'cn'
-
-if (typeof window !== 'undefined') {
-  pdfjsLib.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs'
-}
 
 interface AiScanDialogProps {
   open: boolean
@@ -149,6 +144,7 @@ export function AiScanDialog({
         }
 
         if (isPdf) {
+          const pdfjsLib = await import('pdfjs-dist')
           if (!pdfjsLib.GlobalWorkerOptions.workerSrc) {
             pdfjsLib.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs'
           }
@@ -161,40 +157,46 @@ export function AiScanDialog({
           })
           const pdfDoc = await loadingTask.promise
 
-          for (let pageNum = 1; pageNum <= pdfDoc.numPages; pageNum++) {
-            const page = await pdfDoc.getPage(pageNum)
-            const viewport = page.getViewport({ scale: 1.4 })
-            const canvas = window.document.createElement('canvas')
-            const ctx = canvas.getContext('2d')
-            if (!ctx) continue
+          try {
+            for (let pageNum = 1; pageNum <= pdfDoc.numPages; pageNum++) {
+              const page = await pdfDoc.getPage(pageNum)
+              const viewport = page.getViewport({ scale: 1.4 })
+              const canvas = window.document.createElement('canvas')
+              const ctx = canvas.getContext('2d')
+              if (!ctx) continue
 
-            canvas.width = viewport.width
-            canvas.height = viewport.height
+              canvas.width = viewport.width
+              canvas.height = viewport.height
 
-            const [, textContent] = await Promise.all([
-              page.render({
-                canvasContext: ctx,
-                viewport,
-                canvas,
-              }).promise,
-              page.getTextContent(),
-            ])
+              const [, textContent] = await Promise.all([
+                page.render({
+                  canvasContext: ctx,
+                  viewport,
+                  canvas,
+                }).promise,
+                page.getTextContent(),
+              ])
 
-            const { hasSelectableText, html: extractedHtml } =
-              extractHtmlFromPdfTextContent(textContent)
+              const { hasSelectableText, html: extractedHtml } =
+                extractHtmlFromPdfTextContent(textContent)
 
-            const dataUrl = canvas.toDataURL('image/jpeg', 0.85)
-            newPageItems.push({
-              id: crypto.randomUUID(),
-              sourceFileName: file.name,
-              pageNumber: pageNum,
-              dataUrl,
-              rotation: 0,
-              selected: true,
-              scanned: false,
-              hasSelectableText,
-              extractedHtml: hasSelectableText ? extractedHtml : undefined,
-            })
+              const dataUrl = canvas.toDataURL('image/jpeg', 0.85)
+              canvas.width = 0
+              canvas.height = 0
+              newPageItems.push({
+                id: crypto.randomUUID(),
+                sourceFileName: file.name,
+                pageNumber: pageNum,
+                dataUrl,
+                rotation: 0,
+                selected: true,
+                scanned: false,
+                hasSelectableText,
+                extractedHtml: hasSelectableText ? extractedHtml : undefined,
+              })
+            }
+          } finally {
+            loadingTask.destroy().catch(() => {})
           }
         } else if (isImage) {
           const dataUrl = await new Promise<string>((resolve, reject) => {
@@ -420,16 +422,24 @@ export function AiScanDialog({
                 signal: controller.signal,
               })
 
-              const result = (await response.json()) as {
-                success: boolean
+              const rawText = await response.text()
+              let result: {
+                success?: boolean
                 html?: string
                 error?: string
+              } = {}
+              try {
+                result = rawText ? JSON.parse(rawText) : {}
+              } catch {
+                result = {}
               }
 
               if (!response.ok || !result.success || !result.html) {
                 throw new Error(
                   result.error ||
-                    'Failed to extract text from the uploaded files.'
+                    (response.status === 413
+                      ? 'Scan batch exceeded server payload limits. Try fewer pages.'
+                      : `Failed to extract text (HTTP ${response.status}).`)
                 )
               }
 
@@ -570,6 +580,8 @@ export function AiScanDialog({
           {/* Dropzone when empty */}
           {pages.length === 0 && !isLoadingFiles ? (
             <div
+              role="button"
+              tabIndex={0}
               onDragOver={(e) => {
                 e.preventDefault()
                 setIsDragging(true)
@@ -583,6 +595,12 @@ export function AiScanDialog({
                 }
               }}
               onClick={() => fileInputRef.current?.click()}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault()
+                  fileInputRef.current?.click()
+                }
+              }}
               className={cn(
                 'flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed p-10 text-center transition-all',
                 isDragging

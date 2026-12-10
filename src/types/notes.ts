@@ -9,6 +9,8 @@ export interface NoteDocument {
   updated_at: string
 }
 
+export type NoteDocumentListItem = Omit<NoteDocument, 'content'>
+
 export interface CreateNoteInput {
   title: string
   tags?: string[]

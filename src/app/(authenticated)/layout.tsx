@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation'
-import { createClient } from '@/src/lib/supabase/server'
+import { getServerUser } from '@/src/lib/supabase/server'
+import { getUserDisplayName } from '@/src/lib/user'
 import AuthenticatedLayoutClient from './layout-client'
 
 export default async function AuthenticatedLayout({
@@ -7,17 +8,19 @@ export default async function AuthenticatedLayout({
 }: {
   children: React.ReactNode
 }) {
-  const supabase = await createClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
+  const user = await getServerUser()
 
   if (!user) {
     redirect('/login')
   }
 
+  const sidebarUser = {
+    displayName: getUserDisplayName(user, 'Sonic Ink User'),
+    email: user.email ?? null,
+  }
+
   return (
-    <AuthenticatedLayoutClient user={user}>
+    <AuthenticatedLayoutClient user={sidebarUser}>
       {children}
     </AuthenticatedLayoutClient>
   )
