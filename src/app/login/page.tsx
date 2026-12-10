@@ -13,7 +13,7 @@ export default async function Login({
   } = await supabase.auth.getUser()
 
   if (user) {
-    redirect('/highlight')
+    redirect('/dashboard')
   }
 
   const params = await searchParams
